@@ -460,6 +460,8 @@
     let worker = null, booting = null, cur = null, kind = '';
     const queue = [];
     const listeners = [];
+    const PAUSABLE = ['coach', 'review'];
+    const afterBots = () => { let k = 0; while (k < queue.length && queue[k].opt.tag === 'bot') k++; return k; };
     const setStatus = (s) => listeners.forEach((f) => f(s, kind));
     function blobWorker(src) { return new Worker(URL.createObjectURL(new Blob([src], { type: 'application/javascript' }))); }
     function makeWasm() {
@@ -505,6 +507,7 @@
         cur.lines[k - 1] = l;
       } else if (line.startsWith('bestmove')) {
         const j = cur; cur = null;
+        if (j.requeue && !j.cancelled) { j.requeue = false; j.lines = []; queue.splice(afterBots(), 0, j); pump(); return; }
         const white = j.fen.split(' ')[1] === 'w';
         // scores come from the side to move: turn them into White's point of view
         const lines = j.lines.filter(Boolean).map((l) => {
@@ -527,7 +530,18 @@
       worker.postMessage('go depth ' + (o.depth || 12) + (o.movetime ? ' movetime ' + o.movetime : '') + (o.searchmoves ? ' searchmoves ' + o.searchmoves : ''));
     }
     return {
-      analyse(fen, opt) { return new Promise((resolve) => { queue.push({ fen, opt: opt || {}, resolve, lines: [] }); pump(); }); },
+      analyse(fen, opt) {
+        return new Promise((resolve) => {
+          const job = { fen, opt: opt || {}, resolve, lines: [] };
+          if (job.opt.tag === 'bot') {
+            // the bot never waits behind the coach: its search goes first, and a coach or review search that is
+            // running is stopped and run again straight after it (the hash table keeps most of its work)
+            queue.splice(afterBots(), 0, job);
+            if (cur && worker && !cur.cancelled && !cur.requeue && PAUSABLE.includes(cur.opt.tag || 'coach')) { cur.requeue = true; worker.postMessage('stop'); }
+          } else queue.push(job);
+          pump();
+        });
+      },
       cancel(tag) {
         for (let i = queue.length - 1; i >= 0; i--) if (queue[i].opt.tag === tag) queue.splice(i, 1)[0].resolve(null);
         if (cur && cur.opt.tag === tag && !cur.cancelled) { cur.cancelled = true; worker.postMessage('stop'); }
@@ -550,8 +564,10 @@
   const DEPTH = 14, CAP_MS = 8000;
   const cache = new Map();
   const toLine = (l) => ({ u: l.pv[0], e: l.mate !== undefined ? { mate: l.mate } : { cp: l.cp }, pv: l.pv.slice(0, 12), d: l.depth });
+  const settled = new WeakSet();
   function remember(key, p) {
     cache.set(key, p);
+    p.then(() => settled.add(p), () => {});
     if (cache.size > 400) cache.delete(cache.keys().next().value);
     return p;
   }
@@ -560,7 +576,7 @@
     const t = terminalEval(new Chess(fen));
     const p = t ? Promise.resolve({ e: t, pv: [], lines: [], terminal: true })
       : Engine.analyse(fen, { depth: DEPTH, multipv: 3, movetime: CAP_MS, tag: tag || 'coach' }).then((r) => {
-        if (!r || !r.lines.length) { cache.delete(fen); return null; }
+        if (!r || !r.lines.length) { if (cache.get(fen) === p) cache.delete(fen); return null; }
         const lines = r.lines.map(toLine);
         return { e: lines[0].e, pv: lines[0].pv, lines };
       });
@@ -574,10 +590,24 @@
     const key = 'move ' + fen + ' ' + u;
     if (cache.has(key)) return cache.get(key);
     const p = Engine.analyse(fen, { depth: DEPTH, multipv: 1, movetime: CAP_MS, searchmoves: u, tag: tag || 'coach' }).then((r) => {
-      if (!r || !r.lines.length) { cache.delete(key); return null; }
+      if (!r || !r.lines.length) { if (cache.get(key) === p) cache.delete(key); return null; }
       return toLine(r.lines[0]);
     });
     return remember(key, p);
+  }
+  // Does move u need its own searchmoves score? Not when A's top lines include it, nor for book moves or moves that
+  // end the game (classify reads those exactly), nor when coach.js says the score can't change the label.
+  function needsPM(fen, u, A, B, inBook) {
+    if (!A || A.terminal || inBook || (B && B.terminal)) return false;
+    if (A.lines && A.lines.some((l) => l.u === u)) return false;
+    if (typeof Coach.needsPlayedScore === 'function') { try { return !!Coach.needsPlayedScore({ fen, u, A, inBook }); } catch (e) {} }
+    return true;
+  }
+  // Stop the coach's searches (a takeback or a new game): unfinished ones leave the cache at once, so a search asked
+  // for right after starts afresh instead of getting the cancelled one's empty result.
+  function cancelCoach() {
+    Engine.cancel('coach');
+    for (const [k, p] of [...cache]) if (!settled.has(p)) cache.delete(k);
   }
   // smaller copy for saving in localStorage
   const slim = (a) => ({ e: a.e, pv: a.pv.slice(0, 10), lines: a.lines.map((l) => ({ u: l.u, e: l.e, pv: l.pv.slice(0, 8), d: l.d })), terminal: a.terminal || undefined });
@@ -769,10 +799,10 @@
         if (f.close) c *= 1.7;
         if (f.swing) c *= 1.8;
       }
-      c = Math.min(c, 2.6);
+      c = Math.min(c, 2);   // the multipliers compound: keep even a tense think short enough to stay pleasant
       const n = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
       const t = med * c * Math.exp(0.45 * n);
-      return Math.round(Math.max(f.legal === 1 ? 300 : 400, Math.min(f.legal === 1 ? 700 : 7000, t)) + (f.after ? 300 + Math.random() * 300 : 0));
+      return Math.round(Math.max(f.legal === 1 ? 300 : 400, Math.min(f.legal === 1 ? 700 : r <= 1000 ? 5000 : 7000, t)) + (f.after ? 300 + Math.random() * 300 : 0));
     }
     return { params, pick, thinkMs, prior, humanError, context };
   }
@@ -1618,6 +1648,7 @@
     const col = opt.you || cfg.color;
     const you = col === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : col;
     hideWarn();
+    Engine.cancel('bot'); cancelCoach();
     G = newGameRecord(you, startSans, opt);
     turnToken++;
     R = null;
@@ -1775,7 +1806,7 @@
 
   function saveCur() {
     if (!G || G.over) { store.del('pawnup.play.cur'); return; }
-    store.set('pawnup.play.cur', { id: G.id, date: G.date, bot: G.bot, you: G.you, moves: G.moves, live: G.live, hints: G.hints, fen0: G.fen0 || undefined, drill: G.drill || undefined, assisted: G.assisted, warned: G.warned, takebacks: G.takebacks });
+    store.set('pawnup.play.cur', { v: 2, id: G.id, date: G.date, bot: G.bot, you: G.you, moves: G.moves, live: G.live, hints: G.hints, fen0: G.fen0 || undefined, drill: G.drill || undefined, assisted: G.assisted, warned: G.warned, takebacks: G.takebacks });
   }
   function overState(g) {
     if (g.in_checkmate()) return { winner: other(g.turn()), reason: 'checkmate' };
@@ -1831,7 +1862,7 @@
       recapture: !!(m0 && m0.captured && last && last.captured && last.to === m0.to),
       capture: G.g.moves({ verbose: true }).some((x) => x.captured),
       close: info.top !== null && info.second !== null && info.top - info.second <= 30,
-      swing: info.top !== null && G.botEval !== null && Math.abs(info.top - G.botEval) >= 100,
+      swing: info.top !== null && G.botEval !== null && Math.abs(info.top - G.botEval) >= (bot.r <= 1000 ? 150 : 100),   // shallow searches of the low bots are noisier
       after: !!(last && last.captured)
     });
     const wait = think - (Date.now() - t0);
@@ -1954,7 +1985,7 @@
     const [A, B] = await Promise.all([analysis(G.fens[i]), analysis(G.fens[i + 1])]);
     if (!A || !B) return null;
     // the played move scored in the same kind of search as the best move (when A's top lines don't include it)
-    const P = await scoreMove(fen0, u0, A);
+    const P = needsPM(fen0, u0, A, B, inBookAt(G.fens, i)) ? await scoreMove(fen0, u0, A) : null;
     if (G !== g0 || G.fens[i] !== fen0 || G.moves[i] !== u0) return null;   // new game or take-back meanwhile
     const prev = i > 0 ? G.cls[i - 1] || null : null;
     const c = Coach.classify({ fen: G.fens[i], u: G.moves[i], A, B, P, prev, inBook: inBookAt(G.fens, i) });
@@ -1964,15 +1995,16 @@
     return c;
   }
   async function liveFeedback(i) {
-    const id = G.id;
+    const id = G.id, u0 = G.moves[i], gen = G.takebacks;
+    const stale = () => !G || G.id !== id || G.moves.length <= i || G.moves[i] !== u0 || G.takebacks !== gen;
     setCoach(null, 'Checking ' + G.sans[i] + '…', '', UI.chart);
     // book moves need no engine: label them straight away
     if (inBookAt(G.fens, i) && G.moves.length - 1 === i) { pBoard.badge = { sq: G.moves[i].slice(2, 4), cls: 'book' }; pBoard.render(); }
     // rate the opponent's move first, so "Miss" knows whether there was a mistake to punish
     if (i > 0 && !G.cls[i - 1]) await rateMove(i - 1);
-    if (!G || G.id !== id || G.moves.length <= i) return;
+    if (stale()) return;
     const c = await rateMove(i);
-    if (!G || G.id !== id || G.moves.length <= i) return;
+    if (stale()) return;
     if (!c) { setCoach(null, 'Coach unavailable', '<p class="why">The engine isn’t running, so moves can’t be rated. Reload the page to try again.</p>'); return; }
     G.live[i] = c.cls;
     const inBook = c.cls === 'book';
@@ -2001,9 +2033,9 @@
   }
   // after the bot moves: if it slipped up, the coach tells you there is something to find
   async function oppFeedback(i) {
-    const id = G.id;
+    const id = G.id, u0 = G.moves[i], gen = G.takebacks;
     const c = await rateMove(i);
-    if (!c || !G || G.id !== id || G.over || G.moves.length - 1 !== i || G.g.turn() !== G.you) return;
+    if (!c || !G || G.id !== id || G.over || G.moves.length - 1 !== i || G.moves[i] !== u0 || G.takebacks !== gen || G.g.turn() !== G.you) return;
     const myMate = mateFor(c.B.e, G.you);
     if (!['mistake', 'blunder', 'miss'].includes(c.cls) && !(myMate && myMate <= 3)) return;
     const k = myMate && myMate <= 3 ? 'mate' : c.cls === 'mistake' ? 'mistake' : 'blunder';
@@ -2057,6 +2089,7 @@
     if (!G || G.over || !cfg.takebacks) return;
     turnToken++;
     Engine.cancel('bot');
+    cancelCoach();
     hideWarn();
     G.thinking = false;
     pBoard.premove = null;
@@ -2211,6 +2244,7 @@
     // v3: full-depth searches plus the played moves' own scores (rec.pm); older saved analyses are redone
     const saved = rec.an && rec.anV === 3 && rec.an.length === fens.length && rec.pm ? rec.an : null;
     R = { rec, fens, sans, an: saved, pm: saved ? rec.pm : null, ply: 0, retry: null };
+    if (R.an && !(R.pm && R.pm.length === rec.moves.length && pmNeeded(R.an, fens, rec.moves).every((need, i) => !need || (R.pm[i] && (R.pm[i].d || 0) >= 10)))) R.pm = null;
     pBoard.flip = rec.you === 'b';
     pBoard.arrows = []; pBoard.badge = null; pBoard.hints = []; pBoard.premove = null; pBoard.clearAnno();
     pBoard.set(new Chess(fens[0]), null);
@@ -2219,9 +2253,9 @@
     $('rvProgressCard').hidden = false;
     $('pEval').hidden = false;
     setEvalBar({ cp: 0 });
-    if (!R.an) {
-      const an = [];
-      for (let i = 0; i < fens.length; i++) {
+    if (!R.an || !R.pm) {
+      const an = R.an ? R.an.slice() : [];
+      for (let i = an.length; i < fens.length; i++) {
         $('rvProgressText').textContent = i === 0 ? 'Starting Stockfish 19…' : 'Analyzing move ' + i + ' of ' + (fens.length - 1) + '…';
         const a = await analysis(fens[i], 'review');
         if (token !== reviewToken) return;
@@ -2230,12 +2264,13 @@
         $('rvBar').style.width = Math.round(((i + 1) / fens.length) * 100) + '%';
       }
       // moves the engine's top lines didn't include get their own score at the same depth
-      const pm = [];
+      const pm = [], needs = pmNeeded(an, fens, rec.moves);
       for (let i = 0; i < rec.moves.length; i++) {
-        const need = !an[i].terminal && !an[i].lines.some((l) => l.u === rec.moves[i]);
+        const need = needs[i];
         if (need) $('rvProgressText').textContent = 'Checking move ' + (i + 1) + ' of ' + rec.moves.length + '…';
         const p = need ? await scoreMove(fens[i], rec.moves[i], an[i], 'review') : null;
         if (token !== reviewToken) return;
+        if (need && !p) { $('rvProgressText').textContent = 'The engine couldn’t finish. Reload the page and try again.'; return; }
         pm.push(p ? { u: p.u, e: p.e, d: p.d } : null);
       }
       R.an = an; R.pm = pm;
@@ -2249,6 +2284,11 @@
     ['rvCoach', 'rvNav', 'rvSummary', 'rvGraphCard', 'rvMovesCard'].forEach((id) => { $(id).hidden = false; });
     renderSummary();
     goPly(0);
+  }
+  // which moves of a reviewed game need their own played-move search (same book rule as computeReview)
+  function pmNeeded(an, fens, moves) {
+    let inBook = true;
+    return moves.map((u, i) => { inBook = inBook && !!bookEntry(fens[i + 1]); return needsPM(fens[i], u, an[i], an[i + 1], inBook); });
   }
   // opening / middlegame / endgame for each position
   function phaseOf(fen, ply, book) {
@@ -2490,7 +2530,7 @@
     const fens = [g.fen()], sans = [];
     for (const u of cur.moves) { const m = g.move(mv(u)); if (!m) return; sans.push(m.san); fens.push(g.fen()); }
     G = Object.assign(newGameRecord(cur.you, null, { fen: cur.fen0 || undefined, bot: cur.bot, title: cur.drill && cur.drill.title, goal: cur.drill && cur.drill.goal }),
-      { id: cur.id, date: cur.date, g, fens, moves: cur.moves.slice(), sans, live: cur.live || {}, hints: cur.hints || 0, assisted: cur.assisted !== false, warned: cur.warned || 0, takebacks: cur.takebacks || 0 });
+      { id: cur.id, date: cur.date, g, fens, moves: cur.moves.slice(), sans, live: cur.v === 2 ? cur.live || {} : {}, hints: cur.hints || 0, assisted: cur.assisted !== false, warned: cur.warned || 0, takebacks: cur.takebacks || 0 });
     showPanel('game');
     pBoard.flip = G.you === 'b';
     $('overCard').hidden = true;
@@ -2688,6 +2728,8 @@
 
   // shared with other modules (learn.js): the engine, the bot roster, view switching, bot games from a position
   Object.assign(window.PU, { Engine, BOTS, showView, playFrom });
+  // for src/tools/play-smoke.js only
+  window.PU.play = { _t: { get G() { return G; }, get R() { return R; }, get mode() { return mode; }, cfg, userMove, takeback, startGame, Brain, Voice, speechText } };
 
   // first view: the link's #section, else where you were last time
   const startView = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : store.get('pawnup.view', 'puzzles');
