@@ -766,7 +766,9 @@
       }
       const vals = [...score.values()].sort((a, b) => b - a);
       const top = vals[0];
-      info.top = top; info.second = vals.length > 1 ? vals[1] : null;
+      // the bot's feeling about the position: its own top two engine lines (not the pooled extra candidates)
+      const ev = res.lines.map((l) => sgn * Coach.cpScore(l));
+      info.top = top; info.second = ev.length > 1 ? ev[1] : null;
       const cands = [...score].filter(([u]) => byU.has(u)).map(([u, v]) => ({ u, v, m: byU.get(u), loss: Math.min(1500, top - v), p: pri.get(u) || 1 }));
       cands.forEach((c) => { c.kind = c.loss >= 150 ? humanError(c.m, x) : null; });
       // now and then: a real beginner's error (hang a piece, grab a poisoned pawn, ignore a threat, miss a free piece)
@@ -1394,6 +1396,7 @@
     $('voiceSel').innerHTML = html || '<option>Loading voices…</option>';
     $('voiceSel').disabled = !cfg.voiceOn || !html || Voice.state === 'off';
     $('voiceTest').disabled = !cfg.voiceOn || Voice.state === 'off';
+    $('voiceTest').textContent = Voice.busy ? 'Stop' : 'Preview';
     const note = Voice.state === 'off' ? 'Reading aloud is turned off for this page. You can turn it back on in the page’s Permissions menu.'
       : Voice.state === 'pending' ? 'Checking for natural voices…' : '';
     $('voiceState').textContent = note;
@@ -1508,7 +1511,7 @@
   $('coachPick').addEventListener('click', (e) => { const t = e.target.closest('[data-coach]'); if (!t) return; cfg.coachId = t.dataset.coach; saveCfg(); renderSetup(); speak(coach().start); });
   $('optVoice').addEventListener('change', (e) => { cfg.voiceOn = e.target.checked; saveCfg(); renderVoice(); renderVoiceBtns(); if (cfg.voiceOn) speak(coach().start); else Voice.stop(); });
   $('voiceSel').addEventListener('change', (e) => { cfg.voice2[cfg.coachId] = e.target.value; saveCfg(); speak(pick(coach().say.best) + ' ' + pick(coach().say.great)); });
-  $('voiceTest').addEventListener('click', () => speak(coach().start));
+  $('voiceTest').addEventListener('click', () => { if (Voice.busy) Voice.stop(); else speak(coach().start); });
   $('colorSeg').addEventListener('click', (e) => { const t = e.target.closest('[data-color]'); if (!t) return; cfg.color = t.dataset.color; saveCfg(); renderSetup(); });
   [['optHints', 'hints'], ['optFeedback', 'feedback'], ['optCoach', 'coach'], ['optTakebacks', 'takebacks'], ['optEval', 'evalbar'], ['optThreats', 'threats']].forEach(([id, k]) => {
     $(id).addEventListener('change', () => { cfg[k] = $(id).checked; saveCfg(); renderAssistToggles(); });
@@ -1985,7 +1988,8 @@
     const [A, B] = await Promise.all([analysis(G.fens[i]), analysis(G.fens[i + 1])]);
     if (!A || !B) return null;
     // the played move scored in the same kind of search as the best move (when A's top lines don't include it)
-    const P = needsPM(fen0, u0, A, B, inBookAt(G.fens, i)) ? await scoreMove(fen0, u0, A) : null;
+    if (G !== g0 || G.fens[i] !== fen0 || G.moves[i] !== u0) return null;   // new game or take-back meanwhile
+    const P = needsPM(fen0, u0, A, B, inBookAt(g0.fens, i)) ? await scoreMove(fen0, u0, A) : null;
     if (G !== g0 || G.fens[i] !== fen0 || G.moves[i] !== u0) return null;   // new game or take-back meanwhile
     const prev = i > 0 ? G.cls[i - 1] || null : null;
     const c = Coach.classify({ fen: G.fens[i], u: G.moves[i], A, B, P, prev, inBook: inBookAt(G.fens, i) });

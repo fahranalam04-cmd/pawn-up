@@ -101,16 +101,27 @@ async function lossOf(fen, u) {
 }
 
 async function run(variant, r, games, maxPlies) {
-  const S = { moves: 0, err200: 0, err300: 0, hang3: 0, natural: 0, edgePawn: 0, errNatural: 0, errMaterial: 0, errOther: [], lossSum: 0, results: { w: 0, l: 0, d: 0 }, plies: 0 };
+  const S = { moves: 0, err200: 0, err300: 0, hang3: 0, natural: 0, edgePawn: 0, errNatural: 0, errMaterial: 0, errOther: [], lossSum: 0, results: { w: 0, l: 0, d: 0 }, plies: 0, thinks: [], close: 0, swing: 0 };
   for (let gi = 0; gi < games; gi++) {
     const g = new Chess();
     const botColor = gi % 2 === 0 ? 'w' : 'b';
-    let ply = 0;
+    let ply = 0, botEval = null;
     while (!g.game_over() && ply < maxPlies) {
       const fen = g.fen();
       let u;
       if (g.turn() === botColor) {
-        u = variant === 'new' ? (await brain.pick(g, r, ply)).u : await oldPick(g, r);
+        if (variant === 'new') {
+          const res = await brain.pick(g, r, ply), info = res.info;
+          u = res.u;
+          // the think time the page would use for this move (same inputs as botTurn in play.js)
+          const last = g.history({ verbose: true }).slice(-1)[0];
+          const m0 = new Chess(fen).move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+          const fx = { legal: info.legal, book: info.book, check: g.in_check(), recapture: !!(m0 && m0.captured && last && last.captured && last.to === m0.to),
+            capture: g.moves({ verbose: true }).some((x) => x.captured), close: info.top !== null && info.second !== null && info.top - info.second <= 30,
+            swing: info.top !== null && botEval !== null && Math.abs(info.top - botEval) >= (r <= 1000 ? 150 : 100), after: !!(last && last.captured) };
+          S.thinks.push(brain.thinkMs(r, fx)); if (fx.close) S.close++; if (fx.swing) S.swing++;
+          if (info.top !== null) botEval = info.top;
+        } else u = await oldPick(g, r);
         const d = describe(fen, u);
         const loss = await lossOf(fen, u);
         S.moves++; S.lossSum += Math.min(loss, 1000);
@@ -156,6 +167,8 @@ const pct = (a, b) => (b ? (100 * a / b).toFixed(1) + '%' : '-');
   row('errors that are natural moves', (s) => pct(s.errNatural, s.err200));
   row('errors of a beginner kind *', (s) => pct(s.errMaterial, s.err200));
   row('bot results W/L/D', (s) => s.results.w + '/' + s.results.l + '/' + s.results.d);
+  const th = out.new.thinks.slice().sort((a, b) => a - b), q = (p) => th[Math.min(th.length - 1, Math.floor(p * th.length))];
+  console.log('new picker think time (ms): median ' + q(0.5) + ', p10 ' + q(0.1) + ', p90 ' + q(0.9) + ', max ' + th[th.length - 1] + '; close fired ' + pct(out.new.close, out.new.moves) + ', swing ' + pct(out.new.swing, out.new.moves));
   console.log('* hangs a piece, grabs a defended piece, ignores a threat, misses a free piece or walks into mate in one');
   console.log('other errors (old): ' + out.old.errOther.slice(0, 20).join(' '));
   console.log('other errors (new): ' + out.new.errOther.slice(0, 20).join(' '));
