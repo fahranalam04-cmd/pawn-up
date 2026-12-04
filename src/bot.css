@@ -1,1 +1,143 @@
-/* bot.css */
+/* bot.css: Play vs bots (M4): player bars with the bot's chat bubble, thinking indicator, training-wheels warning,
+   bot card, drill card, game-over card, assists. Uses the design tokens from style.css. */
+
+/* ---------- player bars ---------- */
+#view-play .player-bar { position: relative; min-height: 44px; }
+#view-play .player-bar .pb { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+#view-play .pline { align-items: center; flex-wrap: wrap; row-gap: 2px; }
+#view-play .pmeta {
+  font-size: 12px; font-weight: 700; color: var(--muted); background: var(--panel-2); border-radius: 6px; padding: 0 6px; line-height: 18px;
+}
+.ptag { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 16ch; }
+.thinking {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--accent); font-weight: 700;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 999px; padding: 0 8px 0 4px; line-height: 18px;
+}
+.thinking .dots { margin-left: 2px; }
+.thinking .dots i { background: var(--accent); }
+.bot-av.is-thinking { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); animation: bot-think 1.6s ease-in-out infinite; }
+@keyframes bot-think { 50% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); } }
+
+/* ---------- the bot's chat bubble (on its player bar) ---------- */
+.bot-chat {
+  position: absolute; z-index: 6; right: 22px; top: 50%; transform: translateY(-50%);
+  max-width: min(58%, 340px); pointer-events: none;
+}
+.bot-chat span {
+  position: relative; display: block; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 12px; padding: 6px 11px; font-size: 14px; line-height: 1.3; box-shadow: var(--shadow);
+}
+.bot-chat span::before {
+  content: ""; position: absolute; left: -6px; top: 50%; width: 10px; height: 10px; margin-top: -5px;
+  background: var(--panel); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: rotate(45deg);
+}
+.bot-chat.pop { animation: chat-in .28s cubic-bezier(.2, .9, .3, 1.25); }
+.bot-chat.out { opacity: 0; transition: opacity .4s ease; }
+@keyframes chat-in { from { opacity: 0; transform: translateY(-50%) scale(.85); } }
+@media (max-width: 560px) {
+  /* narrow screens: the bubble hangs just below the bar, over the board's edge */
+  .bot-chat { right: auto; left: 0; top: calc(100% + 4px); transform: none; max-width: 88%; }
+  .bot-chat span::before { left: 16px; top: -6px; margin-top: 0; border-left: 1px solid var(--line); border-top: 1px solid var(--line); border-bottom: 0; }
+  #pBottom .bot-chat { top: auto; bottom: calc(100% + 4px); }
+  #pBottom .bot-chat span::before { top: auto; bottom: -6px; border-top: 0; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); border-left: 0; }
+  @keyframes chat-in { from { opacity: 0; transform: scale(.85); } }
+}
+
+/* ---------- training wheels: an inline, non-modal warning over the bottom of the board ---------- */
+#view-play .board-row { position: relative; }
+.wheels-warn {
+  position: absolute; z-index: 8; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(92%, 400px);
+  background: var(--panel); border: 1px solid color-mix(in srgb, var(--c-mistake) 60%, var(--line)); border-radius: 14px;
+  padding: 12px 14px; box-shadow: var(--shadow); animation: warn-in .22s ease-out;
+}
+@keyframes warn-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+.ww-head { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.ww-ico {
+  width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--c-mistake); color: #fff; font-weight: 800; font-size: 15px;
+}
+.wheels-warn p { margin: 6px 0 10px; font-size: 15px; }
+.ww-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.ww-btns .btn { flex: 1; }
+.btn.ww-back { background: var(--accent); color: var(--accent-ink); border-color: transparent; box-shadow: 0 3px 0 var(--accent-shadow); }
+.btn.ww-back:hover { background: color-mix(in srgb, var(--accent) 88%, #fff); }
+.wheels-warn small { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; }
+
+/* ---------- bot card and drill card (side panel) ---------- */
+.bot-card { display: flex; gap: 12px; align-items: center; }
+.bot-card .bot-av { width: 52px; height: 52px; border-radius: 9px; }
+.bot-card .bot-av .pc { inset: 5px; }
+.bot-card-txt { min-width: 0; }
+.bot-card-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bot-card-name b { font-family: var(--f-display); font-weight: 800; font-size: 19px; line-height: 1.15; }
+.bot-card-name .pmeta { font-size: 12px; font-weight: 700; color: var(--muted); background: var(--panel-2); border-radius: 6px; padding: 0 6px; }
+.bot-card-bio { margin: 2px 0 0; font-size: 14px; color: var(--muted); line-height: 1.35; }
+.drill-card { display: grid; gap: 2px; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.drill-card b { font-size: 16px; }
+.drill-card p { margin: 0; font-size: 14px; color: var(--muted); }
+
+/* ---------- game over ---------- */
+.over-card { text-align: left; display: grid; gap: 12px; }
+.over-top { display: flex; align-items: center; gap: 12px; }
+.over-card h2 { font-size: 26px; }
+.over-card .over-top p { margin: 2px 0 0; }
+.over-res {
+  width: 46px; height: 46px; border-radius: 12px; flex: none; display: grid; place-items: center; color: #fff;
+  background: var(--muted); font-size: 22px; font-family: var(--f-display);
+}
+.over-res svg { width: 26px; height: 26px; }
+.over-res.win { background: var(--accent); box-shadow: 0 3px 0 var(--accent-shadow); }
+.over-res.loss { background: var(--c-blunder); }
+.over-res.draw { background: var(--c-good); }
+.over-acc:empty { display: none; }
+.over-acc .acc { margin-top: 0; }
+.over-acc .ua-badge + .acc { margin-top: 8px; }
+.over-note { margin: 0; font-size: 14px; color: var(--muted); }
+.over-acc .ua-badge + .over-note { margin-top: 6px; }
+.over-suggest {
+  display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; font-size: 14px;
+  background: var(--good-bg); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.over-suggest b { display: block; font-size: 15px; }
+.over-suggest .bot-av { width: 36px; height: 36px; }
+.over-suggest .bot-av .pc { inset: 3px; }
+.over-card .actions { margin-top: 2px; }
+
+/* ---------- assists ---------- */
+.assist-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ua-badge {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--c-great); background: color-mix(in srgb, var(--c-great) 16%, transparent); border-radius: 999px; padding: 2px 9px;
+}
+.ua-badge.sm { font-size: 10px; padding: 1px 6px; vertical-align: 1px; }
+.assist-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.assist-chips .chip {
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); border-radius: 999px; padding: 4px 11px;
+  font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.assist-chips .chip:hover { border-color: var(--muted); }
+.assist-chips .chip[aria-pressed="true"] { color: var(--fg); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel-2)); }
+.wheels-row { display: grid; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.wheels-txt b { display: block; font-size: 15px; }
+.wheels-txt small { display: block; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.seg.seg-sm { margin-top: 0; }
+.seg.seg-sm button { padding: 7px 4px; font-size: 13px; }
+
+/* ---------- the coach's voice ---------- */
+.coach-card .fb-head { display: flex; align-items: center; gap: 10px; }
+.coach-card .fb-title { flex: 1; min-width: 0; }
+.voice-btn {
+  flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; background: transparent; color: var(--muted);
+  display: grid; place-items: center; cursor: pointer; margin: -4px -4px -4px 0;
+}
+.voice-btn:hover { background: var(--line); color: var(--fg); }
+.voice-btn svg { width: 17px; height: 17px; }
+.voice-btn[data-k="stop"] { color: var(--accent); }
+.voice-btn.muted { opacity: .7; }
+.voice-note { margin: 0; font-size: 13px; color: var(--muted); }
+.voice-pick optgroup { font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-av.is-thinking, .bot-chat.pop, .wheels-warn { animation: none; }
+  .bot-chat.out { transition: none; }
+}

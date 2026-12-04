@@ -460,6 +460,8 @@
     let worker = null, booting = null, cur = null, kind = '';
     const queue = [];
     const listeners = [];
+    const PAUSABLE = ['coach', 'review'];
+    const afterBots = () => { let k = 0; while (k < queue.length && queue[k].opt.tag === 'bot') k++; return k; };
     const setStatus = (s) => listeners.forEach((f) => f(s, kind));
     function blobWorker(src) { return new Worker(URL.createObjectURL(new Blob([src], { type: 'application/javascript' }))); }
     function makeWasm() {
@@ -505,6 +507,7 @@
         cur.lines[k - 1] = l;
       } else if (line.startsWith('bestmove')) {
         const j = cur; cur = null;
+        if (j.requeue && !j.cancelled) { j.requeue = false; j.lines = []; queue.splice(afterBots(), 0, j); pump(); return; }
         const white = j.fen.split(' ')[1] === 'w';
         // scores come from the side to move: turn them into White's point of view
         const lines = j.lines.filter(Boolean).map((l) => {
@@ -527,7 +530,18 @@
       worker.postMessage('go depth ' + (o.depth || 12) + (o.movetime ? ' movetime ' + o.movetime : '') + (o.searchmoves ? ' searchmoves ' + o.searchmoves : ''));
     }
     return {
-      analyse(fen, opt) { return new Promise((resolve) => { queue.push({ fen, opt: opt || {}, resolve, lines: [] }); pump(); }); },
+      analyse(fen, opt) {
+        return new Promise((resolve) => {
+          const job = { fen, opt: opt || {}, resolve, lines: [] };
+          if (job.opt.tag === 'bot') {
+            // the bot never waits behind the coach: its search goes first, and a coach or review search that is
+            // running is stopped and run again straight after it (the hash table keeps most of its work)
+            queue.splice(afterBots(), 0, job);
+            if (cur && worker && !cur.cancelled && !cur.requeue && PAUSABLE.includes(cur.opt.tag || 'coach')) { cur.requeue = true; worker.postMessage('stop'); }
+          } else queue.push(job);
+          pump();
+        });
+      },
       cancel(tag) {
         for (let i = queue.length - 1; i >= 0; i--) if (queue[i].opt.tag === tag) queue.splice(i, 1)[0].resolve(null);
         if (cur && cur.opt.tag === tag && !cur.cancelled) { cur.cancelled = true; worker.postMessage('stop'); }
@@ -550,8 +564,10 @@
   const DEPTH = 14, CAP_MS = 8000;
   const cache = new Map();
   const toLine = (l) => ({ u: l.pv[0], e: l.mate !== undefined ? { mate: l.mate } : { cp: l.cp }, pv: l.pv.slice(0, 12), d: l.depth });
+  const settled = new WeakSet();
   function remember(key, p) {
     cache.set(key, p);
+    p.then(() => settled.add(p), () => {});
     if (cache.size > 400) cache.delete(cache.keys().next().value);
     return p;
   }
@@ -560,7 +576,7 @@
     const t = terminalEval(new Chess(fen));
     const p = t ? Promise.resolve({ e: t, pv: [], lines: [], terminal: true })
       : Engine.analyse(fen, { depth: DEPTH, multipv: 3, movetime: CAP_MS, tag: tag || 'coach' }).then((r) => {
-        if (!r || !r.lines.length) { cache.delete(fen); return null; }
+        if (!r || !r.lines.length) { if (cache.get(fen) === p) cache.delete(fen); return null; }
         const lines = r.lines.map(toLine);
         return { e: lines[0].e, pv: lines[0].pv, lines };
       });
@@ -574,10 +590,24 @@
     const key = 'move ' + fen + ' ' + u;
     if (cache.has(key)) return cache.get(key);
     const p = Engine.analyse(fen, { depth: DEPTH, multipv: 1, movetime: CAP_MS, searchmoves: u, tag: tag || 'coach' }).then((r) => {
-      if (!r || !r.lines.length) { cache.delete(key); return null; }
+      if (!r || !r.lines.length) { if (cache.get(key) === p) cache.delete(key); return null; }
       return toLine(r.lines[0]);
     });
     return remember(key, p);
+  }
+  // Does move u need its own searchmoves score? Not when A's top lines include it, nor for book moves or moves that
+  // end the game (classify reads those exactly), nor when coach.js says the score can't change the label.
+  function needsPM(fen, u, A, B, inBook) {
+    if (!A || A.terminal || inBook || (B && B.terminal)) return false;
+    if (A.lines && A.lines.some((l) => l.u === u)) return false;
+    if (typeof Coach.needsPlayedScore === 'function') { try { return !!Coach.needsPlayedScore({ fen, u, A, inBook }); } catch (e) {} }
+    return true;
+  }
+  // Stop the coach's searches (a takeback or a new game): unfinished ones leave the cache at once, so a search asked
+  // for right after starts afresh instead of getting the cancelled one's empty result.
+  function cancelCoach() {
+    Engine.cancel('coach');
+    for (const [k, p] of [...cache]) if (!settled.has(p)) cache.delete(k);
   }
   // smaller copy for saving in localStorage
   const slim = (a) => ({ e: a.e, pv: a.pv.slice(0, 10), lines: a.lines.map((l) => ({ u: l.u, e: l.e, pv: l.pv.slice(0, 8), d: l.d })), terminal: a.terminal || undefined });
@@ -587,79 +617,553 @@
   const moveSound = (m, g, opp) => window.PU.moveSound(m, g, opp);
 
   // ---------- bots ----------
+  // tag: a few words for the player bar; voice: the bot's chat lines (BOT_LINES below)
   const BOTS = [
-    { id: 'pip', name: 'Pip', r: 250, pc: 'wp', tile: '#d9c38c', bio: 'Just learned how the pieces move. Loves pushing pawns and forgets about the rest.', hi: 'Hi! Is the horse the one that jumps in an L? Good luck!' },
-    { id: 'mo', name: 'Mo', r: 400, pc: 'bp', tile: '#c98f6b', bio: 'Grabs anything that isn’t nailed down, even when it’s a trap.', hi: 'If I see a piece, I take the piece. Let’s go!' },
-    { id: 'tess', name: 'Tess', r: 550, pc: 'wn', tile: '#8fb3c9', bio: 'Knows the rules and loves a knight fork. Often forgets to check your threats.', hi: 'Hi! I’ve been practising my knight forks.' },
-    { id: 'rafa', name: 'Rafa', r: 700, pc: 'bn', tile: '#b07cc6', bio: 'Plays fast and attacks early, sometimes too early.', hi: 'Attack, attack, attack! Ready?' },
-    { id: 'june', name: 'June', r: 850, pc: 'wb', tile: '#7fbf8e', bio: 'Castles every game now. Still hangs a piece when things get busy.', hi: 'Develop, castle, then think. That’s my plan!' },
-    { id: 'omar', name: 'Omar', r: 1000, pc: 'bb', tile: '#d6a14e', bio: 'A solid club newcomer. Leave a piece undefended and he will take it.', hi: 'Good luck. Keep your pieces protected!' },
-    { id: 'priya', name: 'Priya', r: 1200, pc: 'wr', tile: '#e07a7a', bio: 'Knows her openings and spots two-move tactics.', hi: 'Let’s have a good game. I know my openings!' },
-    { id: 'dmitri', name: 'Dmitri', r: 1400, pc: 'br', tile: '#6f8fb8', bio: 'Patient and positional. Slowly squeezes weak pawns.', hi: 'Chess is a long game. Take your time.' },
-    { id: 'lena', name: 'Lena', r: 1600, pc: 'wq', tile: '#5fb3a8', bio: 'Sharp and tactical. Sees forks and pins quickly.', hi: 'Watch your back rank!' },
-    { id: 'kwame', name: 'Kwame', r: 1800, pc: 'bq', tile: '#9a7bd0', bio: 'A strong club player who rarely blunders.', hi: 'Good luck. I don’t give away much.' },
-    { id: 'sofia', name: 'Sofia', r: 2000, pc: 'wk', tile: '#cf8a5a', bio: 'Expert level. Turns small advantages into wins.', hi: 'Show me what you’ve learned.' },
-    { id: 'arjun', name: 'Arjun', r: 2200, pc: 'bk', tile: '#5f8f5f', bio: 'Candidate-master strength. Accurate and calm.', hi: 'Let’s play a serious game.' },
-    { id: 'vera', name: 'Vera', r: 2500, pc: 'wk', tile: '#b5495b', bio: 'Master level. Very hard to beat.', hi: 'I hope you brought your best moves.' },
-    { id: 'max', name: 'Stockfish', r: 3000, pc: 'bk', tile: '#3b3f46', bio: 'The full-strength engine. Play it to see perfect technique, not to win!', hi: 'Your move. I’m looking at about a million positions a second.' }
+    { id: 'pip', name: 'Pip', r: 250, pc: 'wp', tile: '#d9c38c', tag: 'Pawn pusher', bio: 'Just learned how the pieces move. Loves pushing pawns and forgets about the rest.', hi: 'Hi! Is the horse the one that jumps in an L? Good luck!' },
+    { id: 'mo', name: 'Mo', r: 400, pc: 'bp', tile: '#c98f6b', tag: 'Grabs everything', bio: 'Grabs anything that isn’t nailed down, even when it’s a trap.', hi: 'If I see a piece, I take the piece. Let’s go!' },
+    { id: 'tess', name: 'Tess', r: 550, pc: 'wn', tile: '#8fb3c9', tag: 'Fork fan', bio: 'Knows the rules and loves a knight fork. Often forgets to check your threats.', hi: 'Hi! I’ve been practising my knight forks.' },
+    { id: 'rafa', name: 'Rafa', r: 700, pc: 'bn', tile: '#b07cc6', tag: 'Attacks early', bio: 'Plays fast and attacks early, sometimes too early.', hi: 'Attack, attack, attack! Ready?' },
+    { id: 'june', name: 'June', r: 850, pc: 'wb', tile: '#7fbf8e', tag: 'Always castles', bio: 'Castles every game now. Still hangs a piece when things get busy.', hi: 'Develop, castle, then think. That’s my plan!' },
+    { id: 'omar', name: 'Omar', r: 1000, pc: 'bb', tile: '#d6a14e', tag: 'Club newcomer', bio: 'A solid club newcomer. Leave a piece undefended and he will take it.', hi: 'Good luck. Keep your pieces protected!' },
+    { id: 'priya', name: 'Priya', r: 1200, pc: 'wr', tile: '#e07a7a', tag: 'Opening nerd', bio: 'Knows her openings and spots two-move tactics.', hi: 'Let’s have a good game. I know my openings!' },
+    { id: 'dmitri', name: 'Dmitri', r: 1400, pc: 'br', tile: '#6f8fb8', tag: 'Patient squeezer', bio: 'Patient and positional. Slowly squeezes weak pawns.', hi: 'Chess is a long game. Take your time.' },
+    { id: 'lena', name: 'Lena', r: 1600, pc: 'wq', tile: '#5fb3a8', tag: 'Tactician', bio: 'Sharp and tactical. Sees forks and pins quickly.', hi: 'Watch your back rank!' },
+    { id: 'kwame', name: 'Kwame', r: 1800, pc: 'bq', tile: '#9a7bd0', tag: 'Rarely blunders', bio: 'A strong club player who rarely blunders.', hi: 'Good luck. I don’t give away much.' },
+    { id: 'sofia', name: 'Sofia', r: 2000, pc: 'wk', tile: '#cf8a5a', tag: 'Expert', bio: 'Expert level. Turns small advantages into wins.', hi: 'Show me what you’ve learned.' },
+    { id: 'arjun', name: 'Arjun', r: 2200, pc: 'bk', tile: '#5f8f5f', tag: 'Candidate master', bio: 'Candidate-master strength. Accurate and calm.', hi: 'Let’s play a serious game.' },
+    { id: 'vera', name: 'Vera', r: 2500, pc: 'wk', tile: '#b5495b', tag: 'Master', bio: 'Master level. Very hard to beat.', hi: 'I hope you brought your best moves.' },
+    { id: 'max', name: 'Stockfish', r: 3000, pc: 'bk', tile: '#3b3f46', tag: 'Full engine', bio: 'The full-strength engine. Play it to see perfect technique, not to win!', hi: 'Your move. I’m looking at about a million positions a second.' }
   ];
   const BOT = Object.fromEntries(BOTS.map((b) => [b.id, b]));
   const GROUPS = [['Beginner', 0, 900], ['Intermediate', 900, 1500], ['Advanced', 1500, 2100], ['Master', 2100, 9999]];
   const botAv = (b, extra) => '<span class="bot-av' + (extra ? ' ' + extra : '') + '" style="--tile:' + b.tile + '">' + pcSpan(b.pc) + '</span>';
   const rText = (b) => (b.r >= 3000 ? '3000+' : String(b.r));
-  const lerp = (tbl, r) => {
-    if (r <= tbl[0][0]) return tbl[0][1];
-    for (let i = 1; i < tbl.length; i++) if (r <= tbl[i][0]) { const [a, x] = tbl[i - 1], [b, y] = tbl[i]; return x + (y - x) * (r - a) / (b - a); }
-    return tbl[tbl.length - 1][1];
-  };
-  // How each rating plays: search depth, how many candidate moves it weighs, how loosely it picks
-  // between them (T, in centipawns), how often it plays a careless "human" move, and how deep it knows book.
-  function params(r) {
-    return {
-      depth: r < 600 ? 4 : r < 900 ? 5 : r < 1200 ? 6 : r < 1500 ? 8 : r < 1800 ? 10 : r < 2100 ? 12 : r < 2400 ? 14 : r < 2800 ? 16 : 22,
-      mpv: r < 1500 ? 6 : r < 2100 ? 4 : r < 2800 ? 3 : 1,
-      T: lerp([[250, 320], [400, 230], [550, 170], [700, 125], [850, 95], [1000, 72], [1200, 52], [1400, 38], [1600, 27], [1800, 19], [2000, 13], [2200, 8], [2500, 3], [2800, 0]], r),
-      rand: lerp([[250, 0.32], [400, 0.2], [550, 0.12], [700, 0.07], [850, 0.04], [1000, 0.02], [1200, 0.008], [1400, 0]], r),
-      book: Math.round(lerp([[250, 2], [800, 6], [1400, 10], [2000, 16], [2500, 24]], r)),
-      ms: r >= 2800 ? 2500 : r >= 2000 ? 1200 : 700
+  // the bot nearest a rating (for PU.playFrom and the "try a bot ~150 lower" offer)
+  const botNear = (r) => BOTS.reduce((a, b) => (Math.abs(b.r - r) < Math.abs(a.r - r) ? b : a), BOTS[0]);
+
+  // BOT-BRAIN-BEGIN
+  // How the bots choose and time their moves. A pure function of its inputs (no DOM, no page state), so
+  // src/tools/bot-sanity.js can slice this block out of play.js and run it in Node against real Stockfish.
+  //   analyse(fen, { depth, multipv, movetime, searchmoves, tag }) -> Promise<{ best, lines: [{ depth, pv, cp|mate }] } | null>
+  //   (scores from White's point of view, null = cancelled), exactly like Engine.analyse.
+  function makeBotBrain(Chess, Coach, analyse, bookEntry) {
+    const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+    const uciOf = (m) => m.from + m.to + (m.promotion || '');
+    const other = (c) => (c === 'w' ? 'b' : 'w');
+    const lerp = (tbl, r) => {
+      if (r <= tbl[0][0]) return tbl[0][1];
+      for (let i = 1; i < tbl.length; i++) if (r <= tbl[i][0]) { const [a, x] = tbl[i - 1], [b, y] = tbl[i]; return x + (y - x) * (r - a) / (b - a); }
+      return tbl[tbl.length - 1][1];
     };
-  }
-  function pickWeighted(items, w) {
-    const tot = items.reduce((s, x) => s + w(x), 0);
-    let r = Math.random() * tot;
-    for (const x of items) { r -= w(x); if (r <= 0) return x; }
-    return items[items.length - 1];
-  }
-  async function botPick(g, bot, ply) {
-    const P = params(bot.r);
-    const legal = g.moves({ verbose: true });
-    if (legal.length === 1) return uciOf(legal[0]);
-    if (ply < P.book) {
-      const e = bookEntry(g.fen());
-      if (e && e.length > 1) {
-        const opts = e.slice(1).map((s) => { const [u, c] = s.split(':'); return { u, c: +c }; }).filter((o) => legal.some((m) => uciOf(m) === o.u));
-        if (opts.length) return pickWeighted(opts, (o) => Math.pow(o.c, 1.5)).u;
-      }
+    // How each rating plays: search depth, how many candidate moves it weighs, how loosely it picks between
+    // them (T, in centipawns), how deep it knows book. Bots up to 1000 play the "human" model below (err = how
+    // often they make a typical beginner error on purpose, maxErr = the biggest one they'll make); from 1200 up
+    // they keep the plain engine model (rand = a rare random "fun" move).
+    function params(r) {
+      return {
+        depth: r < 600 ? 4 : r < 900 ? 5 : r < 1200 ? 6 : r < 1500 ? 8 : r < 1800 ? 10 : r < 2100 ? 12 : r < 2400 ? 14 : r < 2800 ? 16 : 22,
+        mpv: r < 1500 ? 6 : r < 2100 ? 4 : r < 2800 ? 3 : 1,
+        T: lerp([[250, 320], [400, 230], [550, 170], [700, 125], [850, 95], [1000, 72], [1200, 52], [1400, 38], [1600, 27], [1800, 19], [2000, 13], [2200, 8], [2500, 3], [2800, 0]], r),
+        rand: lerp([[250, 0.32], [400, 0.2], [550, 0.12], [700, 0.07], [850, 0.04], [1000, 0.02], [1200, 0.008], [1400, 0]], r),
+        human: r <= 1000,
+        err: lerp([[250, 0.2], [400, 0.12], [550, 0.08], [700, 0.05], [850, 0.03], [1000, 0.018]], r),
+        maxErr: r <= 400 ? 1500 : r <= 700 ? 1000 : 700,
+        book: Math.round(lerp([[250, 2], [800, 6], [1400, 10], [2000, 16], [2500, 24]], r)),
+        ms: r >= 2800 ? 2500 : r >= 2000 ? 1200 : 700
+      };
     }
-    // beginners sometimes just play something that looks fun
-    if (Math.random() < P.rand) return uciOf(pickWeighted(legal, (m) => (m.captured ? 2.5 + VAL[m.captured] * 0.5 : 1) * (m.san.includes('+') ? 1.8 : 1)));
-    const res = await Engine.analyse(g.fen(), { depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' });
-    if (!res || !res.lines.length) return res === null ? null : uciOf(legal[Math.floor(Math.random() * legal.length)]);
-    const sgn = g.turn() === 'w' ? 1 : -1;
-    const sc = res.lines.map((l) => ({ u: l.pv[0], v: sgn * cpScore(l) }));
-    if (P.T <= 0) return sc[0].u;
-    const top = Math.max(...sc.map((s) => s.v));
-    return pickWeighted(sc, (s) => Math.exp(-Math.min(1500, top - s.v) / P.T)).u;
+    function pickWeighted(items, w) {
+      const tot = items.reduce((s, x) => s + w(x), 0);
+      let r = Math.random() * tot;
+      for (const x of items) { r -= w(x); if (r <= 0) return x; }
+      return items[items.length - 1];
+    }
+    const nonPawn = (g, c) => g.board().flat().reduce((s, p) => s + (p && p.color === c && p.type !== 'p' && p.type !== 'k' ? VAL[p.type] : 0), 0);
+    // what a beginner's eye is drawn to: captures, checks, developing a piece, castling, the center pawns, an
+    // attacked piece running away. Edge-pawn shuffles and early king walks look like nobody plays them.
+    function context(g) {
+      const fen = g.fen(), me = g.turn();
+      const ply = (+fen.split(' ')[5] - 1) * 2 + (me === 'b' ? 1 : 0);
+      const hangMine = Coach.hangers(fen, me, 2), hangTheirs = Coach.hangers(fen, other(me), 2);
+      return { fen, me, ply, hangMine, hangTheirs, endgame: nonPawn(g, 'w') + nonPawn(g, 'b') <= 26, inCheck: g.in_check() };
+    }
+    function prior(m, x) {
+      const home = x.me === 'w' ? '1' : '8';
+      let p = 1;
+      if (m.captured) p *= 2.2 + 0.25 * VAL[m.captured];
+      if (/[+#]/.test(m.san)) p *= 1.7;
+      if (m.flags.includes('k') || m.flags.includes('q')) p *= 2.2;
+      if ((m.piece === 'n' || m.piece === 'b') && m.from[1] === home) p *= 1.9;
+      if (x.hangMine.some((h) => h.sq === m.from)) p *= 1.9;          // moving the piece that is under attack
+      if (m.piece === 'p' && !m.captured) {
+        const f = m.from[0];
+        if ((f === 'd' || f === 'e') && x.ply < 16) p *= 1.6;
+        else if ('abgh'.includes(f) && !x.endgame) p *= 0.5;
+      }
+      if (m.piece === 'q' && x.ply < 8 && !m.captured) p *= 1.2;     // beginners love an early queen
+      if (m.piece === 'k' && !x.endgame && !x.inCheck && !(m.flags.includes('k') || m.flags.includes('q'))) p *= 0.35;
+      if ((m.piece === 'n' || m.piece === 'b') && m.to[1] === home && !m.captured) p *= 0.6;
+      return p;
+    }
+    // Is this losing move a mistake a beginner really makes? -> its kind, or null for "engine-weird" errors
+    function humanError(m, x) {
+      const g = new Chess(x.fen);
+      g.move(m);
+      const fenAfter = g.fen();
+      const after = Coach.hangers(fenAfter, x.me, 2);
+      const gain = m.captured ? VAL[m.captured] : 0;
+      const before = new Set(x.hangMine.map((h) => h.sq));
+      const fresh = after.filter((h) => !before.has(h.sq) || h.sq === m.to);
+      if (fresh.length && fresh[0].v - gain >= 2) return 'hang';                       // leaves a piece en prise
+      if (m.captured && after.some((h) => h.sq === m.to)) return 'grab';                // grabs a defended piece/pawn
+      if (x.hangMine.some((h) => h.sq !== m.from && after.some((a) => a.sq === h.sq && a.v >= 2))) return 'ignore';  // misses your threat
+      if (x.hangTheirs.length && !m.captured) return 'overlook';                        // misses a free piece
+      if (Coach.mateMoves(fenAfter, other(x.me)).length) return 'mate';                 // walks into mate in one
+      return null;
+    }
+    // -> { u, info: { book, top, second, legal } } (top/second: the bot's own scores in cp, its point of view), or null (cancelled)
+    async function pick(g, r, ply) {
+      const P = params(r);
+      const legal = g.moves({ verbose: true });
+      const info = { legal: legal.length, book: false, top: null, second: null, kind: null };
+      if (legal.length === 1) return { u: uciOf(legal[0]), info };
+      if (ply < P.book && bookEntry) {
+        const e = bookEntry(g.fen());
+        if (e && e.length > 1) {
+          const opts = e.slice(1).map((s) => { const [u, c] = s.split(':'); return { u, c: +c }; }).filter((o) => legal.some((m) => uciOf(m) === o.u));
+          if (opts.length) { info.book = true; return { u: pickWeighted(opts, (o) => Math.pow(o.c, 1.5)).u, info }; }
+        }
+      }
+      if (!P.human) {
+        // 1200+: the engine model (unchanged from v23)
+        if (Math.random() < P.rand) return { u: uciOf(pickWeighted(legal, (m) => (m.captured ? 2.5 + VAL[m.captured] * 0.5 : 1) * (m.san.includes('+') ? 1.8 : 1))), info };
+        const res = await analyse(g.fen(), { depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' });
+        if (!res) return null;
+        if (!res.lines.length) return { u: uciOf(legal[Math.floor(Math.random() * legal.length)]), info };
+        const sgn = g.turn() === 'w' ? 1 : -1;
+        const sc = res.lines.map((l) => ({ u: l.pv[0], v: sgn * Coach.cpScore(l) }));
+        info.top = sc[0].v; info.second = sc.length > 1 ? sc[1].v : null;
+        if (P.T <= 0) return { u: sc[0].u, info };
+        const top = Math.max(...sc.map((s) => s.v));
+        return { u: pickWeighted(sc, (s) => Math.exp(-Math.min(1500, top - s.v) / P.T)).u, info };
+      }
+      // up to 1000: the "plausible beginner" model. Candidates are the engine's top moves plus the natural
+      // moves a beginner looks at (captures, checks, development...), all scored by the same shallow search.
+      const x = context(g);
+      const fen = x.fen, sgn = x.me === 'w' ? 1 : -1;
+      const res = await analyse(fen, { depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' });
+      if (!res) return null;
+      if (!res.lines.length) return { u: uciOf(legal[Math.floor(Math.random() * legal.length)]), info };
+      const score = new Map();
+      res.lines.forEach((l) => { if (!score.has(l.pv[0])) score.set(l.pv[0], sgn * Coach.cpScore(l)); });
+      const byU = new Map(legal.map((m) => [uciOf(m), m]));
+      const pri = new Map(legal.map((m) => [uciOf(m), prior(m, x)]));
+      const extra = legal.filter((m) => !score.has(uciOf(m)) && pri.get(uciOf(m)) >= 1.5).sort((a, b) => pri.get(uciOf(b)) - pri.get(uciOf(a))).slice(0, 8);
+      if (extra.length) {
+        const r2 = await analyse(fen, { depth: P.depth, multipv: extra.length, movetime: P.ms, searchmoves: extra.map(uciOf).join(' '), tag: 'bot' });
+        if (!r2) return null;
+        r2.lines.forEach((l) => { if (!score.has(l.pv[0])) score.set(l.pv[0], sgn * Coach.cpScore(l)); });
+      }
+      const vals = [...score.values()].sort((a, b) => b - a);
+      const top = vals[0];
+      // the bot's feeling about the position: its own top two engine lines (not the pooled extra candidates)
+      const ev = res.lines.map((l) => sgn * Coach.cpScore(l));
+      info.top = top; info.second = ev.length > 1 ? ev[1] : null;
+      const cands = [...score].filter(([u]) => byU.has(u)).map(([u, v]) => ({ u, v, m: byU.get(u), loss: Math.min(1500, top - v), p: pri.get(u) || 1 }));
+      cands.forEach((c) => { c.kind = c.loss >= 150 ? humanError(c.m, x) : null; });
+      // now and then: a real beginner's error (hang a piece, grab a poisoned pawn, ignore a threat, miss a free piece)
+      if (Math.random() < P.err) {
+        const errs = cands.filter((c) => c.kind && c.loss <= P.maxErr && (c.kind !== 'mate' || r <= 550));
+        if (errs.length) {
+          const c = pickWeighted(errs, (e) => e.p * (e.kind === 'hang' || e.kind === 'ignore' ? 1.4 : 1));
+          info.kind = c.kind;
+          return { u: c.u, info };
+        }
+      }
+      // otherwise a loose engine pick, weighted by how natural the move looks; losing moves that no human would
+      // choose (a random rook-pawn push that drops the game three moves later) are left out
+      const pool = cands.filter((c) => c.loss < 150 || c.kind);
+      const c = pickWeighted(pool.length ? pool : cands, (e) => e.p * Math.exp(-e.loss / P.T));
+      info.kind = c.loss >= 150 ? c.kind : null;
+      return { u: c.u, info };
+    }
+    // Human-like thinking time (log-normal: mostly quick, now and then a long think), in ms.
+    // f: { legal, recapture, book, check, capture, close, swing, after } -> see docs/research/tech.md §2
+    function thinkMs(r, f) {
+      const med = lerp([[700, 1600], [1000, 1200], [1600, 1200], [1800, 900]], r);
+      let c = 1;
+      if (f.legal === 1) c = 0.25;
+      else {
+        if (f.recapture) c *= 0.4;
+        if (f.book) c *= 0.5;
+        if (f.check) c *= 1.4;
+        if (f.legal >= 35 && f.capture) c *= 1.5;
+        if (f.close) c *= 1.7;
+        if (f.swing) c *= 1.8;
+      }
+      c = Math.min(c, 2);   // the multipliers compound: keep even a tense think short enough to stay pleasant
+      const n = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+      const t = med * c * Math.exp(0.45 * n);
+      return Math.round(Math.max(f.legal === 1 ? 300 : 400, Math.min(f.legal === 1 ? 700 : r <= 1000 ? 5000 : 7000, t)) + (f.after ? 300 + Math.random() * 300 : 0));
+    }
+    return { params, pick, thinkMs, prior, humanError, context };
   }
-  const CHAT = {
-    took: ['Thanks for the {p}!', 'I’ll take that {p}.', 'Ooh, a free {p}?', 'Yum. {P} for me.'],
-    lost: ['Hey! I wanted that {p}.', 'Oops, I didn’t see that.', 'Nice one.', 'Ouch, my {p}!'],
-    check: ['Check!', 'Watch your king!', 'Check. Where will your king go?'],
-    win: ['Good game! Want a rematch?', 'That was fun. Try again?', 'Good game! Check the review to see where it turned.'],
-    loss: ['Good game! You got me.', 'Well played. I’ll get you next time!', 'Wow, nicely done!'],
-    draw: ['A draw! Well fought.', 'Nobody wins this time. Good game!']
+  // BOT-BRAIN-END
+  const Brain = makeBotBrain(Chess, Coach, (fen, o) => Engine.analyse(fen, o), bookEntry);
+
+  // ---------- bot chat: what each bot says, by trigger (docs/research/tech.md §2) ----------
+  // {p}/{P} = a piece name, {o} = an opening name
+  const BOT_LINES = {
+    pip: {
+      hi: ['Hi! Are we gonna push the little guys first?', 'Hello! I learned the horse jumps sideways. Kind of.', 'Yay, a game! I hope the pointy hat piece likes me.'],
+      rematch: ['Again? Yes yes yes, that was fun!', 'Ooh, another game! I get to push pawns again.', 'Okay! Maybe this time the horse does something.'],
+      open: ['Ooh, {o}! That sounds fancy. Is that a real thing?', 'You played the {o}? I just moved a pawn. Oops.', 'Wow, {o}! You know the names of things!'],
+      took: ['I got your {p}! It was just sitting there.', 'Look, I took a {p}! Is that allowed? It worked!', 'Your {p} came home with me now.'],
+      lost: ['Aw, you took my {p}. That is fair, I think.', 'Bye bye, {p}. You were a good one.', 'Hey, you got my {p}! You are fast.'],
+      oops: ['Oh no, was my {p} not supposed to stand there?', 'Hehe, you got my {p}. I forgot about it.', 'My {p} was just standing there. Oops.'],
+      spot: ['Ooh, your {p} is all alone. Can I have it?', 'I see a free {p}! Is it a present?', 'Your {p} looks lonely. I will take it.'],
+      check: ['Boop! Is that check? I think that is check!', 'I think your king got poked. Sorry!', 'Check! I love saying that word.'],
+      castle: ['Wheee, the king and the castle swapped!', 'I did the funny switch move! It is called castling, right?', 'The king hid behind the tower. So cozy.'],
+      promo: ['My pawn is a queen now! Look at her go!', 'It worked! The little guy made it all the way!', 'A new queen! I am so proud of my pawn.'],
+      qtrade: ['Both queens are gone! It is so quiet now.', 'Bye, queens! The board looks bigger.', 'Whoa, no more queens. What do we do now?'],
+      ublunder: ['Oops, I think that one slipped. It happens to me a lot.', 'Hmm, maybe that was not the plan? It is okay!', 'Ohh, that looked like an accident. No worries.'],
+      ugreat: ['Whoa, that was a really smart move!', 'Ooh, how did you think of that? Amazing.', 'That was so cool. Can you teach me?'],
+      confident: ['I think I am doing good! Maybe? Yay!', 'I have lots of pieces. That feels nice.', 'Is this what winning feels like? Ooh.'],
+      nervous: ['Uh oh, I think I am in trouble.', 'Everything feels wobbly now. Hmm.', 'You are really good at this. I am a bit scared.'],
+      fast: ['Whoa, you move so quick! Zoom!', 'Wait, I am still looking at the last one.', 'Slow down a little? My brain is spinning.'],
+      takeback: ['Taking it back is fun! Like a magic trick.', 'Do-overs are the best. I do them all the time.', 'Sure, try again! I am not in a hurry.'],
+      endgame: ['Wow, so few pieces left. Everyone went home.', 'The board is so empty! Is it the ending now?', 'Only a few guys left. Let us be careful.'],
+      resign: ['Oh, you are done? Thanks for playing with me.', 'You gave up? That is okay. That was fun.', 'Aww, okay. Maybe play again later?'],
+      win: ['I won? Really? I did not expect that!', 'Yay, I won! You were so nice, though.', 'Checkmate! Did I do that? Want to play again?', 'I did it! Maybe we can look at the game together.'],
+      loss: ['You won! You are so good, wow!', 'Yay for you! I want to learn how you did that.', 'Congratulations! Can you show me later?', 'You beat me! That was a great game.'],
+      draw: ['A draw? It means nobody won. That is kind of fun.', 'Tie! We both get a cookie, I think.', 'Nobody won, nobody lost. Good game!']
+    },
+    mo: {
+      hi: ['Hey! I brought snacks. By snacks I mean your pieces.', 'Ready to play? I am hungry for some pawns.', 'Hi there! Let us see what is on the menu.', 'Hello! Please leave your pieces out where I can reach them.'],
+      rematch: ['Round two? Yum, I am still hungry.', 'Another game? I just went to grab a snack. Let us go.', 'Sure, I will play again. Dessert time.'],
+      open: ['The {o}? Tasty opening. Let us dig in.', 'Ooh, {o}. Smells like free pawns.', 'A fancy {o}. I will take it with extra cheese.'],
+      took: ['Yum, one {p} for me. Thanks for the snack!', 'Nom nom. Your {p} is delicious.', 'I could not resist that {p}. Sorry, not sorry.'],
+      lost: ['Hey, that was my {p}! I was saving it.', 'You took my {p}. Fine, I will go find another snack.', 'Okay, okay, you can have the {p}. I grabbed yours first.'],
+      oops: ['Oops, that {p} was a trap. For me, apparently.', 'Dropped my {p}! Five second rule?', 'Oh no, my {p} got eaten.'],
+      spot: ['Ooh, a free {p} sitting there. Do not mind if I do.', 'That {p} looks lonely. Let me take it.', 'A {p} left on the table? That is just rude. Yum.'],
+      check: ['Check! Surprise, king.', 'Knock knock. Check!', 'I am going for the king now. Snack time!'],
+      castle: ['Tucking the king in. He needs a nap.', 'Castle time. Gotta protect the leftovers.', 'King goes in the box. I will be back for more.'],
+      promo: ['Look, a free queen! Is it my birthday?', 'Upgrade! My pawn is a queen now.', 'Extra large queen, just for me.'],
+      qtrade: ['No more queens. That was the big meal.', 'The queens are gone. I am still hungry, though.', 'We swapped queens. Now what is for dessert?'],
+      ublunder: ['Ooh, a free piece. But I feel bad about it. A little.', 'Uh oh, that looked rough. You can take it back if you want.', 'I think you dropped something. Happens to all of us.'],
+      ugreat: ['Nice one! I did not see that coming.', 'Hey, that was tasty. I mean smart. Smart!', 'Wow, you took my snack away. Great move.'],
+      confident: ['I am stuffed with pieces. This is going well.', 'I am eating pretty good right now.', 'Looks like a feast to me.'],
+      nervous: ['Uh oh. My plate is looking empty.', 'I think I ate too fast. Now I am in trouble.', 'Hmm, my stomach hurts. This is bad.'],
+      fast: ['Slow down! I am still chewing on the last move.', 'Whoa, you are fast. Do you even look at the board?', 'Careful, fast moves leave crumbs behind.'],
+      takeback: ['Taking things back? I get it, I regret snacks too.', 'Take it back, sure. We all get a second helping.', 'No problem. Another bite at the apple.'],
+      endgame: ['Not many pieces left. Where did all the snacks go?', 'The table is almost empty. Last bites.', 'Endgame! Time to look for crumbs.'],
+      resign: ['You are leaving already? I saved you a seat.', 'Okay, game over. Good game, though.', 'Aw, I was not done eating. Thanks for the game!'],
+      win: ['I won! Pass the pawns to celebrate.', 'Checkmate! Good game. Want another round?', 'That was delicious. Let us review it together.', 'I got you this time! Rematch? I will bring cookies.'],
+      loss: ['You got me! Congratulations, champ.', 'I ate too much. You win, nice one!', 'Well played! I am going for a snack now.', 'You won fair and square. Great game!'],
+      draw: ['A draw? Half a meal. Still okay.', 'Nobody wins, nobody loses. Split the dessert?', 'Tie game. I will take the leftovers.']
+    },
+    tess: {
+      hi: ['Hi! I hope there is a fork somewhere on this board.', 'Hello! Knights are my favorite, if you could not tell.', 'Ready to play! Watch out for my horsey. I mean knight.', 'Hey, let us have a fun one. Fork party!'],
+      rematch: ['Rematch! My knights are warmed up.', 'Again? Yes! Maybe I will find a fork this time.', 'Sure! I have been thinking about forks all day.'],
+      open: ['The {o}! Good, my knight has a place to go.', 'Ooh, {o}. Lots of knight squares in there.', 'I know the {o}! Mostly. Knights first, though.'],
+      took: ['Got your {p}! Now where did I put my knight?', 'I took a {p}. Did I leave something hanging? Hold on.', 'Your {p} is mine. Maybe a fork is next!'],
+      lost: ['Oh, you took my {p}. I should have checked that.', 'Aww, my {p}! I did not see that.', 'Fine, take my {p}. My knight will fix it.'],
+      oops: ['Oops! I forgot my {p} was out there.', 'Hmm, who left that {p} hanging? Oh, me.', 'My {p}! I forgot to look. Silly me.'],
+      spot: ['Ooh, your {p} is loose. Thank you!', 'I think that {p} is free. Is it?', 'A free {p}! Almost as good as a fork.'],
+      check: ['Check! Maybe even with a knight, who knows.', 'Check! Did you see that coming? I almost did.', 'Your king is in danger. Do not panic!'],
+      castle: ['Castling! Now my knights have room.', 'King is safe. Time to look for forks.', 'Tucked the king in. Now the fun part.'],
+      promo: ['A new queen! Not as cool as a knight, though.', 'Queen time! I wanted a knight, but this works.', 'Look, my pawn grew up. Queen it is.'],
+      qtrade: ['Queens are off! More space for the knights.', 'No queens now. Knights are the stars.', 'Bye, queens. Now it is knight time.'],
+      ublunder: ['Oh dear, are you sure about that? You can think again.', 'Hmm, that one looks risky. I almost did that once.', 'Uh oh, careful there. I would be sad about that too.'],
+      ugreat: ['Ooh, that was clever. Almost a fork!', 'Nice move! I need to watch that.', 'Wow, great one. I did not even see it.'],
+      confident: ['I think I am doing okay! Yay.', 'Things look good. I hope I did not miss something.', 'Feeling great. A fork is coming, I can feel it.'],
+      nervous: ['Hmm, this does not look great for me.', 'Uh oh. Did I forget about something again?', 'I am in a bit of trouble, I think.'],
+      fast: ['Whoa, slow down! I am still looking for forks.', 'You are so quick! I am still on my last thought.', 'Hold on, my knight is thinking.'],
+      takeback: ['Takebacks are fine! I wish I had one earlier.', 'Go ahead, undo it. We all do.', 'Taking it back? Totally okay by me.'],
+      endgame: ['Few pieces left. Knights are still great here.', 'Endgame! Keep an eye on those knights.', 'It is quiet now. Do forks still work?'],
+      resign: ['Oh, you resigned? That was a good game.', 'Okay! Thanks for the game. Come back soon.', 'You are done? I had more forks to try.'],
+      win: ['I won! I might have forgotten a threat, but still.', 'Checkmate! Good game. Wanna see where we both slipped?', 'Yay, I got it! Do you want a rematch?', 'I won! Let us go through it, there were some good forks.'],
+      loss: ['You won! Great game, I did not see your threats.', 'Congratulations! I forgot to look again. Oops.', 'You beat me! Teach me about threats sometime.', 'Well played! I will get a fork next time.'],
+      draw: ['A draw! Not a fork, but not bad.', 'Tie game. I will take it!', 'Nobody won. Good game anyway.']
+    },
+    rafa: {
+      hi: ['Let us go! No time to waste.', 'Hey! Hope you are ready, I am attacking right away.', 'Game on! Pawns forward, everybody!', 'Let us play fast and have fun. Go go go!'],
+      rematch: ['Run it back! I am pumped.', 'Rematch? Yes, let us go again!', 'Again! I have a new attack in mind.'],
+      open: ['The {o}? Cool, I will attack anyway.', 'Oh, {o}. Let us get that fight going!', 'Nice, {o}. Straight to the action.'],
+      took: ['Boom, I got your {p}!', 'Another {p} down! Keep it coming.', 'Your {p} is mine. Next!'],
+      lost: ['Ouch, my {p}! I will get it back.', 'You took my {p}? Fine, I am still attacking.', 'Alright, the {p} is yours. Back to the fight!'],
+      oops: ['Whoa, I left my {p} out there. Too fast!', 'My {p}! I should slow down. Maybe.', 'Oops, my {p} was a gift. Do not get used to it.'],
+      spot: ['Free {p}, I will take it. Boom!', 'Your {p} is wide open. Thanks!', 'I see a {p} hanging. Time for a snack.'],
+      check: ['Check! Run, king, run!', 'Check! Attack, attack, attack.', 'Knock knock, king. Check!'],
+      castle: ['Quick castle, then I attack!', 'Castled. Now it gets exciting.', 'King is safe, so let us rumble.'],
+      promo: ['Queen! The attack was worth it!', 'Pawn runs the whole way. New queen!', 'Look at that, I made a queen. Let us go.'],
+      qtrade: ['Queens off already? Fine, rooks attack too.', 'No queens, but I am still attacking.', 'Queens gone. Time to charge in with rooks.'],
+      ublunder: ['Oof, that was a big one. Easy there.', 'Whoa, are you sure? You were fast, too.', 'Rough one, friend. Shake it off and keep going.'],
+      ugreat: ['Whoa, great move! I did not see it.', 'Nice! You played that like a pro.', 'That was a beauty. Respect.'],
+      confident: ['Yes! This attack is working!', 'I feel it. I am on a roll!', 'Everything is going my way. Keep pushing!'],
+      nervous: ['Hmm, maybe I attacked too early. Oops.', 'This is getting tough. I need a plan.', 'Uh oh, my attack ran out of steam.'],
+      fast: ['You are fast too! I like it. Keep up the pace.', 'Whoa, a speedy one! Race you.', 'Same energy! But careful, speed can bite.'],
+      takeback: ['Takeback? Sure! Do-overs are part of training.', 'Go for it. Learning is the point.', 'No problem, take it back and try again.'],
+      endgame: ['Endgame time! Run those pawns.', 'Few pieces left. This is a sprint now.', 'Endgame! Race to the finish.'],
+      resign: ['You resigned? Good effort, let us go again!', 'Okay, game over. That was a fun one.', 'You are out? Come back for a rematch soon.'],
+      win: ['Yes! I won! Good game, though. Rematch?', 'Checkmate! You put up a great fight.', 'I got you this time! Want to see what happened?', 'Win for me! Run it back whenever you are ready.'],
+      loss: ['You got me! Great game, congrats.', 'Whoa, you beat me! Nice one.', 'You win! My attack was too early, I think.', 'Well played! I want a rematch, for real.'],
+      draw: ['A draw? Fine, let us go again.', 'Tie game! I wanted more action.', 'Draw. Next time I attack harder.']
+    },
+    june: {
+      hi: ['Hello! Develop, castle, then think. Here we go.', 'Hi there. I have my routine, let us see how it goes.', 'Good luck! I have a plan this time.', 'Ready when you are. Knights out first.'],
+      rematch: ['Sure, another game! Same routine, though.', 'A rematch? I will warm up my plan.', 'Okay, let us go again. Develop, castle, think.'],
+      open: ['Oh, the {o}! I know how to handle that. Mostly.', 'The {o}. Nice, I like a routine.', 'A {o}? I have a plan for that. I think.'],
+      took: ['Got your {p}! Was that on my list? Sure.', 'I took your {p}. Hope that was not a trap.', 'Your {p} is mine. Let me double check that.'],
+      lost: ['You took my {p}. That is okay, still on plan.', 'Oh, my {p}. Let me recalculate.', 'Fair trade, I guess. A {p} for a {p}.'],
+      oops: ['Oh no, I left my {p} hanging. It is busy in here!', 'My {p}! I should check before moving. Next time.', 'Oops, the {p} slipped my mind.'],
+      spot: ['Your {p} is hanging. That is on my list now.', 'A free {p}? Let me check it first. Yep, taking it.', 'I see an undefended {p}. Thank you.'],
+      check: ['Check! That was part of the plan.', 'Check. I think I did that right.', 'Check! Hope your king is not stressed.'],
+      castle: ['Castling! Step two done.', 'King is safe. Now I can think.', 'Castle complete. My routine is working.'],
+      promo: ['A queen! I did not even plan for that.', 'My pawn made it! New queen on board.', 'Promotion! Okay, now what do I do?'],
+      qtrade: ['Queens are off. Okay, back to the routine.', 'No queens now. It is calmer, at least.', 'Queens traded. Let me take a breath.'],
+      ublunder: ['Hmm, that might have been a slip. It happens to me too.', 'Oh, careful. I have done that before.', 'Are you sure? You can take a moment.'],
+      ugreat: ['Nice move! I will write that one down.', 'Very good. I did not plan for that.', 'That was clever. Well done.'],
+      confident: ['My plan is working. Calm and steady.', 'I think things are going well. No panic.', 'I like where this is going.'],
+      nervous: ['Oh dear, this is getting busy.', 'Hmm, this was not in my routine.', 'I am a little flustered. Give me a second.'],
+      fast: ['You move so fast! Let me keep up.', 'Slow down a little? I have a routine to follow.', 'Whoa, speedy. I need a moment to think.'],
+      takeback: ['Takebacks are great for learning. Go ahead!', 'Use as many as you need. No judging here.', 'Sure, take it back. I do it in my head all the time.'],
+      endgame: ['Fewer pieces now. Less to forget, at least.', 'Endgame time. Let us keep it neat.', 'Almost empty board. I like this part.'],
+      resign: ['Okay, thanks for playing. It was a good game.', 'You resigned? That is fine. Learn and go again.', 'Well, thanks. Come back anytime.'],
+      win: ['I won! Develop, castle, then think. It works!', 'Checkmate! Good game. Review it with me?', 'Yay, I did it! Want a rematch?', 'That went well! Let us look at the game together.'],
+      loss: ['You won! Congratulations, great game.', 'Well played! I hung a piece again, did I not?', 'You beat me! I will practice more.', 'Great game! You earned it.'],
+      draw: ['A draw! That is not so bad.', 'Tie game. Good game, either way.', 'Nobody won. Let us call it a good one.']
+    },
+    omar: {
+      hi: ['Hey, good luck! Keep your pieces protected.', 'Hi! Nice to meet you. Let us have a solid game.', 'Hello! Remember, develop your pieces early.', 'Ready to play? Let us keep it clean.'],
+      rematch: ['Sure, happy to play again.', 'Rematch? Absolutely. Good call.', 'Okay, let us go again. Learn something this time.'],
+      open: ['The {o}, nice and solid.', 'Ah, {o}. A decent choice.', 'You are playing the {o}? Good fundamentals.'],
+      took: ['I took your {p}. Remember to protect your pieces.', 'That {p} had no defender. Tip for next time.', 'Thanks for the {p}. Keep an eye on loose pieces.'],
+      lost: ['Fair trade. I lost a {p}, you lost one too.', 'You took my {p}. Good eye.', 'Okay, the {p} is gone. Nicely done.'],
+      oops: ['Oops, I left my {p} undefended. My bad.', 'You got my {p}. I should check first.', 'Well, that {p} was loose. Good catch.'],
+      spot: ['Your {p} is undefended. I will take it.', 'That {p} had no protection. Free piece.', 'A loose {p}! Always check defenders.'],
+      check: ['Check. Watch your king.', 'Check! Get out of that one.', 'Check, friend. Find a safe square.'],
+      castle: ['Castling. Keep your king safe.', 'King safety first. Castled.', 'Castled. A good habit to have.'],
+      promo: ['Promotion! Queen on the board.', 'Pawn made it. Queen time.', 'A new queen. Keep your pawns moving, kids.'],
+      qtrade: ['Queens off. Less danger for both kings.', 'Queens traded. Now it is a longer game.', 'No queens. Keep an eye on the weak squares.'],
+      ublunder: ['Hey, that was a risky one. Take your time next move.', 'Ouch. Do not worry, everyone does that.', 'Think about what your piece was protecting. It is okay.'],
+      ugreat: ['That was a good move. Well done.', 'Nice! I was not expecting that.', 'Strong move. Keep thinking like that.'],
+      confident: ['I think I have the upper hand.', 'Feeling good about this position.', 'This looks solid for me.'],
+      nervous: ['This is getting tougher for me.', 'Hmm, I might be in trouble.', 'You are putting on the pressure. Good job.'],
+      fast: ['You are moving quickly. Take a second to check threats.', 'Slow down a bit. Look before you move.', 'Fast moves cause blunders. Just a friendly tip.'],
+      takeback: ['Takebacks are fine. That is how you learn.', 'No problem. Try again.', 'Go ahead. Understanding the mistake matters most.'],
+      endgame: ['Endgame now. Activate your king.', 'Few pieces left. Push those passed pawns.', 'We are in the endgame. Keep it simple.'],
+      resign: ['Alright, good game. Want to look at what went wrong?', 'You resigned. No shame, good effort.', 'Okay. Thanks for the game.'],
+      win: ['Good game! Want to review the key moments?', 'Checkmate. You played well, though.', 'I got it this time. Rematch?', 'Good fight. Check your loose pieces next time.'],
+      loss: ['Congrats, you earned that one.', 'You won! Great game, well played.', 'Nicely done. I will remember that.', 'You beat me. Good play out there.'],
+      draw: ['A draw. A fair result.', 'Draw. Good game, both of us.', 'Tie. That works for me.']
+    },
+    priya: {
+      hi: ['Hi! Let us see what opening you bring today.', 'Hello! I have prepared a few lines. Hope you did too.', 'Good luck! Pick a good opening and let us go.', 'Hey! I love a good opening battle.'],
+      rematch: ['A rematch? Let me try a different opening.', 'Sure! I have a new line in mind.', 'Again? Great, I have more theory to try.'],
+      open: ['The {o}! Classic. I know this one.', 'Ooh, {o}. Good choice, lots of theory there.', 'A {o}? I like it. Let us see how deep you go.'],
+      took: ['I took your {p}. That was a tactic, two moves ahead.', 'Your {p} is gone. I saw it coming.', 'Got your {p}. Two moves ahead, as usual.'],
+      lost: ['Okay, you got my {p}. Fair exchange.', 'A {p} trade. That follows the theory.', 'Nice, you took my {p}. Still in my plans.'],
+      oops: ['Oh, my {p} was hanging! That was a slip.', 'I missed that. You took my {p}.', 'Hmm, bad one. I forgot about my {p}.'],
+      spot: ['Your {p} is hanging, so I will take it.', 'Spotted a loose {p}. That is a gift.', 'I see an unprotected {p}. Hello!'],
+      check: ['Check! Right on schedule.', 'Check. That is a known pattern.', 'Check! Hope you saw that.'],
+      castle: ['Castled. Standard in this opening.', 'King is safe. That is theory.', 'Castling, as the books say.'],
+      promo: ['Promotion! Queen it is.', 'A new queen. That is always the plan.', 'Pawn promotes. Beautiful.'],
+      qtrade: ['Queens off. It is a different game now.', 'Queen trade. Time to rely on the endgame.', 'No queens. I like some of these positions.'],
+      ublunder: ['Oh, that was a mistake. Take another look.', 'Hmm, that one hurts. Everyone slips sometimes.', 'Careful, that was a big one. You can recover.'],
+      ugreat: ['Ooh, nice move! I did not see that.', 'That was clever. Good tactics.', 'Great move! That would be in a book.'],
+      confident: ['I think I am better here.', 'The position favors me now.', 'I like my chances. The theory worked.'],
+      nervous: ['Hmm, you are playing really well.', 'I am out of book and in trouble.', 'This is getting hard. Nice play.'],
+      fast: ['You are moving fast! Do you have prep?', 'Wow, speedy. Do you know all this theory?', 'Slow down, you might miss a tactic.'],
+      takeback: ['Takebacks are fine. Let us explore other lines.', 'Go ahead, I will wait. Learning is the point.', 'Sure! Try the other line.'],
+      endgame: ['Endgame time. Theory matters here too.', 'Few pieces left. Know your endgames.', 'We reached the endgame. Let us be precise.'],
+      resign: ['You resigned? Fair enough. Review the opening?', 'Okay, good game. Let us look at it later.', 'Thanks for the game. Come back and try a new line.'],
+      win: ['Good game! Want to go through the opening together?', 'Checkmate! You played well, though.', 'I won this time. Rematch with another opening?', 'Nice game! Let us review where it turned.'],
+      loss: ['You won! Congratulations, you beat the theory.', 'Great game! You earned that one.', 'Well played. I will study this one tonight.', 'You got me! Good job out there.'],
+      draw: ['A draw! Interesting, nobody got ahead.', 'Tie game. That was theory all the way.', 'Draw. I will take it.']
+    },
+    dmitri: {
+      hi: ['Good day. Let us take our time.', 'Hello. A game of chess is a patient thing.', 'Welcome. No need to rush.', 'Greetings. Let us see how the structure forms.'],
+      rematch: ['Of course. Another game, another lesson.', 'A rematch. Good, patience is rewarded.', 'Yes, let us play again. Slowly.'],
+      open: ['The {o}. Solid and sensible.', 'Ah, {o}. A fine structure to work with.', 'The {o} is a good choice. Let us see.'],
+      took: ['I took your {p}. A small gain, but gains add up.', 'Your {p} is mine. Patience pays.', 'A {p}. Quietly collected.'],
+      lost: ['A {p} for a {p}. Fine. The structure matters more.', 'You took my {p}. Acceptable.', 'Alright, the {p} goes. Let us continue.'],
+      oops: ['I was careless with my {p}. It happens.', 'A {p} lost. I will not rush next time.', 'My {p}. I should have looked longer.'],
+      spot: ['Your {p} is unprotected. Thank you.', 'A loose {p}. Patience rewards the careful.', 'That {p} had no defenders. I will take it.'],
+      check: ['Check. Nothing personal.', 'Check. Take your time.', 'A quiet check. Consider your options.'],
+      castle: ['Castling. Now the king rests.', 'King is safe. The slow plan continues.', 'Castled. Now I can build.'],
+      promo: ['A pawn is now a queen. Slow and steady.', 'Promotion. All those quiet moves paid off.', 'A new queen. Patience at work.'],
+      qtrade: ['Queens are gone. Now the pawns matter.', 'No queens. The structure decides now.', 'Queens off. A calmer position, good.'],
+      ublunder: ['Hmm, that was a hasty move. Breathe and continue.', 'A mistake. They teach more than victories.', 'That hurts a bit. It is part of learning.'],
+      ugreat: ['A fine move. Well seen.', 'Very good. I respect that.', 'A wise decision. You are improving.'],
+      confident: ['The position suits me.', 'I think things are in my favor.', 'Slowly, I am getting an edge.'],
+      nervous: ['You are pressing well. I must be careful.', 'Hmm, my position is uncomfortable.', 'I am under some pressure now.'],
+      fast: ['You are moving quickly. Chess rewards patience.', 'No hurry. The board will wait.', 'Slow down. Consider the structure.'],
+      takeback: ['Takebacks are fine. Understanding takes time.', 'Go on. There is no shame in reconsidering.', 'Take your time, and take it back.'],
+      endgame: ['Endgame. The weak pawns will speak now.', 'Few pieces left. Every pawn counts.', 'Now the real game begins.'],
+      resign: ['Resigning is fine. Learn from it.', 'Alright. Thank you for the game.', 'Sometimes stopping is wise. Good game.'],
+      win: ['Good game. Shall we review the weak pawns?', 'Checkmate. You played with spirit.', 'A win, but a close one. Care for a rematch?', 'Thank you for the game. We can study it together.'],
+      loss: ['You won. Well deserved, congratulations.', 'A good result for you. Well played.', 'I was outplayed. Congratulations.', 'You were patient. I admire that.'],
+      draw: ['A draw. Balanced, like all things.', 'Neither side wins. A fair result.', 'A peaceful end. Good game.']
+    },
+    lena: {
+      hi: ['Hi! Watch your forks, and your pins.', 'Hello. Ready for some tactics?', 'Let us play. I hope you are paying attention.', 'Hey! Keep your eyes open, I do.'],
+      rematch: ['Again? You are brave. I like that.', 'Rematch! This time watch the pins.', 'Sure thing. More tactics for everyone.'],
+      open: ['{o}? Cute. Plenty of tactics in there.', 'Ah, the {o}. Let us see who tricks who.', 'The {o}. I will find a shot in it.'],
+      took: ['Snagged your {p}. Sharp, no?', 'Your {p} came loose. Thanks!', 'I will take that {p}. Nice and tidy.'],
+      lost: ['You got my {p}. Nicely done, I will allow it.', 'Okay, the {p} goes. I have other tricks.', 'Fair trade on the {p}. I was due one.'],
+      oops: ['Oh, I dropped my {p}. Sloppy of me.', 'My {p} was loose. Good catch.', 'Hm, I missed that. Enjoy the {p}.'],
+      spot: ['Ooh, a loose {p}. Hello there.', 'Your {p} is hanging. I could not resist.', 'That {p} had no defender. Thanks!'],
+      check: ['Check! Hope you saw that coming.', 'Check. Let us see what you do.', 'Check! Fork or pin? You decide.'],
+      castle: ['Castled. Now the fun starts.', 'King is tucked away. Time to be sharp.', 'Castling, nice and quick.'],
+      promo: ['Promotion! Queen, please.', 'A new queen. That is a nice trick.', 'Pawn upgrade. Look at that.'],
+      qtrade: ['Queens off. Still plenty of tactics left.', 'No queens, but I can still find a fork.', 'Queen trade. I still have tricks.'],
+      ublunder: ['Ooh, that one is a bit loose. Take another look.', 'Careful, that hangs something. Kind of a big deal.', 'Uh oh. That is a tactic I would not miss.'],
+      ugreat: ['Ooh, nice shot. I did not see that.', 'Sharp move! You are good.', 'Okay, that was clever. Respect.'],
+      confident: ['I smell a tactic coming.', 'Feeling sharp. This looks good.', 'I like my position. Nice and sharp.'],
+      nervous: ['Hmm, you are threatening something. I see it.', 'Okay, I need to be careful here.', 'You set a trap? Hmm, impressive.'],
+      fast: ['Quick moves, huh? Watch out for pins.', 'You are fast. Tactics love fast players.', 'Slow down, there might be a fork.'],
+      takeback: ['Takebacks are cool. Try a better line.', 'Go ahead, undo it. No judgement.', 'Sure! See if you can spot the tactic this time.'],
+      endgame: ['Endgame. Fewer pieces, same tricks.', 'Few pieces left. Keep an eye out for skewers.', 'Endgame time. Calculate carefully.'],
+      resign: ['You resigned? Fair. Come back with a plan.', 'Okay, good game. Learn the tactic and return.', 'Thanks for the game. See you next time.'],
+      win: ['Checkmate! Good game, want to see the tactic I used?', 'I got it! You played well, though.', 'Won! Rematch? I will go easy. Maybe.', 'Good game. Let us review the shots.'],
+      loss: ['You got me! Beautiful tactic.', 'Well played! You beat my tricks.', 'Congrats. I will find a better shot next time.', 'You won. Great game, seriously.'],
+      draw: ['A draw? I wanted a tactic, but fine.', 'Tie game. Not bad.', 'Draw. Good fight.']
+    },
+    kwame: {
+      hi: ['Good luck, and good game. Let us do this.', 'Welcome to the board. Play your best.', 'Let us have a solid game. Team effort, even if we are opponents.', 'Glad to play. Show me what you have.'],
+      rematch: ['Absolutely. Let us run it back.', 'Rematch accepted. Good attitude.', 'Of course. Practice makes better.'],
+      open: ['The {o}. A solid choice.', 'Nice, {o}. Strong fundamentals.', 'I respect the {o}. Let us go.'],
+      took: ['I took your {p}. Keep fighting.', 'That {p} is mine. Stay focused.', 'Your {p} is gone. Next play.'],
+      lost: ['Good trade, that {p} was a fair swap.', 'You took my {p}. Well done.', 'Nice play. The {p} is yours.'],
+      oops: ['I slipped. You got my {p}. Nice catch.', 'My {p} was left open. Good eye.', 'Missed that one. Enjoy the {p}.'],
+      spot: ['Your {p} was loose. I have to take it.', 'Free {p}. Keep your pieces protected.', 'That {p} is hanging. Sorry, teammate.'],
+      check: ['Check. Stay calm.', 'Check. Find your best move.', 'Check! Let us see your response.'],
+      castle: ['Castling. King safety first.', 'Castled. Good habit.', 'King is safe. Now we build.'],
+      promo: ['Promotion. New queen, let us go.', 'Pawn makes it. Queen time.', 'Upgraded to a queen. Hard work pays off.'],
+      qtrade: ['Queens are off. Time to grind.', 'Queen trade. Now it is technique.', 'No queens. Fundamentals win now.'],
+      ublunder: ['That one hurt, but keep your head up.', 'A tough mistake. Shake it off and play on.', 'Everyone has these. Next move matters.'],
+      ugreat: ['Great move. That is how you play.', 'Excellent. That was clean.', 'Nice job. Keep it up, champ.'],
+      confident: ['I like where I am. Staying focused.', 'Things look good. No celebrating yet.', 'I have the edge. Let us finish carefully.'],
+      nervous: ['You are playing strong. I need to dig in.', 'This is tough. Good for you.', 'I am under pressure. Respect.'],
+      fast: ['Quick moves. Remember, take your time.', 'Good pace, but slow down on key moves.', 'Easy there, champ. Check the board.'],
+      takeback: ['Takebacks are fine. Learn and move on.', 'Go ahead. Good players review as they play.', 'No problem. Try the better line.'],
+      endgame: ['Endgame. Keep your king active.', 'Few pieces left. Time for technique.', 'We are in the endgame. Stay sharp.'],
+      resign: ['Good effort. No shame in resigning.', 'Fair enough. Good game, thank you.', 'You gave it a go. Come back stronger.'],
+      win: ['Good game. Let us go over it together.', 'Checkmate. You made me work for it.', 'Win for me. Rematch whenever you are ready.', 'Well fought. You will get me next time.'],
+      loss: ['Congratulations, well earned.', 'Great game. You beat me, fair and square.', 'You played better today. Well done.', 'Strong game. Proud of that effort.'],
+      draw: ['A draw. Hard fought, good game.', 'Nobody wins. Respect to both sides.', 'Draw. Good teamwork. Well, opponents.']
+    },
+    sofia: {
+      hi: ['Good luck. Let us see who gets the small edge.', 'Welcome. Play carefully and learn something.', 'Hello. A game is won by small advantages.', 'Ready when you are. Technique wins.'],
+      rematch: ['Sure. Another game, another lesson.', 'Rematch, good. Review what you learned.', 'Yes, let us go again. Apply what you saw.'],
+      open: ['The {o}. A reasonable choice.', 'Ah, the {o}. Let us see the plans.', 'The {o} is fine. Mind the middlegame.'],
+      took: ['I took your {p}. A small edge adds up.', 'Your {p} is gone. Technique.', 'Collected the {p}. Keep it simple from here.'],
+      lost: ['A {p} exchange. Equal, for now.', 'You took my {p}. Fine, the edge is elsewhere.', 'The {p} trade is acceptable.'],
+      oops: ['I overlooked my {p}. Precise play, please, Sofia.', 'My {p} was hanging. Good catch.', 'That {p} was my mistake. You took it well.'],
+      spot: ['Your {p} is undefended. I will take it.', 'A hanging {p}. Always check protection.', 'That {p} has no support. Thank you.'],
+      check: ['Check. Respond precisely.', 'Check. Mind your options.', 'Check. Not hard, but necessary.'],
+      castle: ['Castling. King safe, rooks connected.', 'Castled. Now the plan starts.', 'King is safe. Time to build.'],
+      promo: ['Promotion. Technique converts.', 'A queen. Just as planned.', 'Pawn promotes. Small edges become big ones.'],
+      qtrade: ['Queens off. Technique matters most now.', 'Queen trade. Good for the better endgame.', 'No queens. Structure decides.'],
+      ublunder: ['That was a mistake, but a useful one to learn from.', 'Hm, that gave something away. Look again.', 'A slip. The key is to learn why.'],
+      ugreat: ['Good move. That was precise.', 'Nicely done. Well calculated.', 'Excellent. You found the best move.'],
+      confident: ['I have a small edge. Let us convert it.', 'Things are going to plan.', 'Slightly better. That is all I need.'],
+      nervous: ['You have the edge. I must defend.', 'This is difficult for me. Well played.', 'I am slightly worse. Careful now.'],
+      fast: ['You are moving fast. Check every move.', 'Slow down. Precision beats speed.', 'Fast moves, fast mistakes. Take a breath.'],
+      takeback: ['Takebacks are fine. Study the mistake.', 'Use them freely. Reflect each time.', 'No problem. Learn from each one.'],
+      endgame: ['Endgame. Technique decides this.', 'Few pieces left. Every tempo counts.', 'Endgame reached. Keep it accurate.'],
+      resign: ['Resigning is fine. Review it afterwards.', 'Understood. Good game, let us review.', 'Thank you for the game. Study the critical moment.'],
+      win: ['Good game. Let us review the key moment.', 'Checkmate. A small edge grew.', 'I won, but you played fairly. Rematch?', 'Nicely fought. A review will help.'],
+      loss: ['You won. Well earned, congratulations.', 'Excellent game. You outplayed me.', 'Well done. I will review this one.', 'Strong technique from you. Congratulations.'],
+      draw: ['A draw. Sometimes equal is equal.', 'Draw. A fair result.', 'No winner. Good, accurate game.']
+    },
+    arjun: {
+      hi: ['Good luck.', 'Hello. Let us begin.', 'Ready. Play well.', 'Welcome. Your move.'],
+      rematch: ['Yes. Let us play.', 'Rematch. Fine by me.', 'Agreed. Again.'],
+      open: ['The {o}. Fine.', '{o}. Reasonable.', 'Ah, the {o}. Understood.'],
+      took: ['I take the {p}.', 'The {p} is mine.', 'Thank you for the {p}.'],
+      lost: ['Good trade. The {p} goes.', 'You took the {p}. Fair.', 'A {p} for a {p}. Even.'],
+      oops: ['My mistake. The {p}.', 'I missed that. Well done.', 'The {p} was loose. My error.'],
+      spot: ['Your {p} is loose.', 'I take the {p}. Thank you.', 'An undefended {p}. Noted.'],
+      check: ['Check.', 'Check. Your move.', 'Check. Careful.'],
+      castle: ['Castling.', 'King safe.', 'Castled. Proceed.'],
+      promo: ['Promotion.', 'Queen. As expected.', 'A queen now.'],
+      qtrade: ['Queens off.', 'Queen trade. Fine.', 'No queens. Endgame awaits.'],
+      ublunder: ['That was a mistake. Keep going.', 'Unfortunate. It happens.', 'A slip. Stay calm.'],
+      ugreat: ['Good move.', 'Well played.', 'Accurate. Respect.'],
+      confident: ['I am better.', 'Things go well.', 'Pleasant position.'],
+      nervous: ['I am worse.', 'Careful now.', 'Under pressure. Well played.'],
+      fast: ['You are fast. Be careful.', 'Slow down. Check each move.', 'Speed breeds errors.'],
+      takeback: ['Takebacks are fine.', 'Go ahead.', 'Acceptable. Learn.'],
+      endgame: ['Endgame.', 'Few pieces. Precision.', 'Technique now.'],
+      resign: ['Understood. Good game.', 'Thank you for the game.', 'Fair enough. Come again.'],
+      win: ['Good game. Review it?', 'Checkmate. Thank you.', 'Well played. Rematch?', 'Win for me. Study it.'],
+      loss: ['Congratulations.', 'Well played. You win.', 'You earned it.', 'Good game. Respect.'],
+      draw: ['A draw. Fair.', 'Draw. Well played.', 'Equal. Good game.']
+    },
+    vera: {
+      hi: ['Good evening. Do try to make it interesting.', 'Welcome. Shall we?', 'Ah, a challenger. Pleasant.', 'Please, after you. The board is ready.'],
+      rematch: ['Again? How delightfully brave.', 'A rematch. I would be delighted.', 'Of course. Another game, another chance.'],
+      open: ['The {o}. A tasteful choice.', 'Ah, {o}. I know it well.', 'The {o}. Charming, if predictable.'],
+      took: ['Your {p} has been collected. Thank you.', 'I will take that {p}. How kind.', 'A {p}, graciously accepted.'],
+      lost: ['You took my {p}. Gracefully done.', 'A fair price for the {p}.', 'The {p} goes. A small tribute.'],
+      oops: ['Careless of me. The {p} is yours.', 'My {p}. I stand corrected.', 'Well spotted. I should not have left the {p}.'],
+      spot: ['Your {p} seems to be unattended. How kind.', 'An unguarded {p}. I could not refuse.', 'The {p} looks lonely. I shall adopt it.'],
+      check: ['Check, if you please.', 'A little check. Do respond.', 'Your king is in check. How tiresome for him.'],
+      castle: ['Castling. One must have standards.', 'The king retires for the evening.', 'Castled. Now, the interesting part.'],
+      promo: ['A new queen. The court grows.', 'Promotion. Long live the queen.', 'Another queen. Marvelous.'],
+      qtrade: ['The queens have left. How dramatic.', 'No queens. Now the real game.', 'Queens traded. A pity, they were lovely.'],
+      ublunder: ['That was unfortunate. Do try again.', 'A slip. We all have them. Even I.', 'Oh dear. Let us pretend it did not happen.'],
+      ugreat: ['Well played. Truly.', 'Impressive. You have my attention.', 'Excellent. I did not expect that.'],
+      confident: ['I find the position agreeable.', 'Things are going splendidly.', 'The board is in my favour.'],
+      nervous: ['You have my attention now.', 'I may have underestimated you.', 'Hm. This will require thought.'],
+      fast: ['So brisk. Do take your time.', 'Haste is unbecoming. Think a moment.', 'You move quickly. Quality over speed.'],
+      takeback: ['Takebacks are no sin. Take as many as you need.', 'By all means. Think again.', 'Perfectly fine. We learn by trying.'],
+      endgame: ['The endgame. My favourite stage.', 'Few pieces left. Elegant, is it not?', 'Now, the quiet part. Pay attention.'],
+      resign: ['A gracious exit. Thank you for the game.', 'Resigning is no disgrace. Do return.', 'Very well. A pleasure nonetheless.'],
+      win: ['A pleasant game. Shall we review it?', 'Checkmate. You played with spirit.', 'I won, but you made me think. Rematch?', 'Thank you for the game. Do come again.'],
+      loss: ['You have bested me. Congratulations.', 'Well played. I salute you.', 'A fine win. I am impressed.', 'You earned that, truly. Bravo.'],
+      draw: ['A draw. How civilised.', 'Neither wins. A fair result.', 'A draw. We part as equals.']
+    },
+    max: {
+      hi: ['Greetings. Engine initialised. Let us calculate.', 'Hello, human. Depth set to: friendly.', 'Hi. I will do my best to be gentle. No promises.', 'Booting up. Ready to calculate.'],
+      rematch: ['Rematch request received. Processing. Accepted.', 'Another game? My evaluation says yes.', 'Sure. Loading new game. Beep.'],
+      open: ['The {o}. I have analysed it a few million times.', '{o}. Evaluation: roughly equal.', 'Ah, the {o}. In my database.'],
+      took: ['Capturing your {p}. Evaluation updated.', 'Your {p} has been removed from the board.', 'Took the {p}. Material shift detected.'],
+      lost: ['The {p} trade. Evaluation unchanged.', 'You took my {p}. Within expected parameters.', 'A {p} exchange. Noted.'],
+      oops: ['Error. My {p} was hanging. Even engines slip. Ok, not really.', 'My {p} is lost. I am only joking. Good catch.', 'Anomaly detected: the {p}. Possibly intentional.'],
+      spot: ['Your {p} is hanging. Free material detected.', 'Capturing the loose {p}. Standard procedure.', 'An undefended {p}. Calculating. Taking.'],
+      check: ['Check. Calculated.', 'Check. Please compute a reply.', 'Check. Your king has options. Few.'],
+      castle: ['Castling. King safety: improved.', 'King relocated. Evaluation stable.', 'Castled. Beep boop.'],
+      promo: ['Promoting. Queen deployed.', 'Pawn upgraded. Evaluation increased.', 'Queen created. Processing complete.'],
+      qtrade: ['Queens traded. Calculating the endgame.', 'No queens. Search depth increasing.', 'Queens off. Evaluation: still computing.'],
+      ublunder: ['Evaluation just dropped sharply. It happens to humans.', 'That move was suboptimal. Chin up.', 'Hmm. My calculations disagree. Do not worry.'],
+      ugreat: ['Excellent move. Matches my top choice.', 'Impressive. Engine-level.', 'That was strong. I checked twice.'],
+      confident: ['Evaluation: I am winning.', 'Position assessed. I am ahead.', 'Numbers look good on my side.'],
+      nervous: ['Evaluation: concerning. Well played.', 'Calculating alternatives. You have the edge.', 'I am being outplayed. Respect, human.'],
+      fast: ['Moves per second: high. Take a moment.', 'You are faster than my first nodes. Slow down.', 'Fast moves detected. Accuracy at risk.'],
+      takeback: ['Takebacks detected. Fully allowed.', 'Undo is a feature. Use it.', 'No judgement. Learning is the goal.'],
+      endgame: ['Endgame detected. I have tablebases.', 'Few pieces. Calculation is easier now.', 'Endgame. Precision mode engaged.'],
+      resign: ['Resignation received. Thank you for playing.', 'Game ended. You did well. Come back.', 'Understood. Stopping the clock.'],
+      win: ['Game complete. Want to review the evaluations?', 'Checkmate. Good game, human.', 'I won this one. Rematch? I am ready.', 'Result: win. You learned something, I hope.'],
+      loss: ['Unexpected. Congratulations, human.', 'You won. I will update my notes.', 'Calculating... yes, you won. Great game.', 'Well played. Even I make errors. Rarely.'],
+      draw: ['Draw. Evaluation: zero point zero.', 'A draw. Balanced, like all things.', 'No winner. The numbers agree.']
+    }
   };
-  const chat = (k, p) => { const arr = CHAT[k]; return arr[Math.floor(Math.random() * arr.length)].replace('{p}', p || '').replace('{P}', cap(p || '')); };
+  const lastLine = {};
+  // a line for bot b and trigger k with the blanks filled in; never the same line twice in a row
+  function botLine(b, k, vars) {
+    let set = (BOT_LINES[b.id] || {})[k];
+    if (!set && k === 'hi') set = [b.hi];
+    if (!set || !set.length) return null;
+    const key = b.id + k;
+    const pool = set.length > 1 ? set.filter((s) => s !== lastLine[key]) : set;
+    const s = pool[Math.floor(Math.random() * pool.length)];
+    lastLine[key] = s;
+    const p = (vars && vars.p) || 'piece';
+    return s.replace(/\{p\}/g, p).replace(/\{P\}/g, cap(p)).replace(/\{o\}/g, (vars && vars.o) || 'this opening');
+  }
 
   // ---------- section tabs ----------
   const VIEWS = ['learn', 'puzzles', 'play', 'openings'];
@@ -748,67 +1252,209 @@
     return s ? pick(s) : '';
   };
 
-  // ---------- the coach's spoken voice: the browser's own text-to-speech ----------
-  // Quality depends on the browser: Microsoft Edge has natural "Online (Natural)" voices, Chrome has Google voices.
-  const tts = window.speechSynthesis || null;
-  const NATURAL = /natural|neural|online|google|premium|enhanced/i;
+  // ---------- the coach's spoken voice ----------
+  // First choice: the artifact's natural "tts" voices (claude.use("tts"), only inside the claude.ai viewer; the page
+  // is published with capabilities {tts:{}}). Fallback when that is absent: the browser's speechSynthesis, best
+  // English voice first (Edge "Online (Natural)" voices, then Google, then the rest). Only short lines are spoken:
+  // the coach's reaction plus at most one sentence of reason; the full text always stays on screen.
+  const CVOICES = [['buttery', 'Buttery', 'warm and smooth'], ['airy', 'Airy', 'light and bright'], ['glassy', 'Glassy', 'crisp and clear'], ['rounded', 'Rounded', 'deep and calm']];
+  // each coach sounds different: Ada warm and steady, Leo quick, Mira slower and lower
   const FEM = /aria|jenny|michelle|sonia|libby|zira|hazel|susan|samantha|karen|moira|tessa|\bfemale\b|emma|\bava\b|natasha|clara|serena|allison|joanna|salli|kimberly|ana\b/i;
   const MASC = /\bguy\b|davis|ryan|christopher|eric|roger|steffan|thomas|david|\bmark\b|george|daniel|\balex\b|\bfred\b|\bmale\b|brian|andrew|william|tony|james|liam|matthew|justin/i;
-  // each coach sounds a little different: Ada warm and steady, Leo quick, Mira slower and lower
-  const VOICE_STYLE = { ada: { want: FEM, rate: 0.98, pitch: 1.03, skip: 0 }, leo: { want: MASC, rate: 1.1, pitch: 1.0, skip: 0 }, mira: { want: FEM, rate: 0.94, pitch: 0.95, skip: 1 } };
-  function englishVoices() {
-    if (!tts) return [];
-    const score = (x) => (NATURAL.test(x.name) ? 4 : 0) + (/en[-_](us|gb)/i.test(x.lang) ? 1 : 0);
-    return tts.getVoices().filter((x) => /^en([-_]|$)/i.test(x.lang)).sort((a, b) => score(b) - score(a));
+  const VOICE_STYLE = {
+    ada: { claude: 'buttery', crate: 1.0, want: FEM, rate: 0.98, pitch: 1.03, skip: 0 },
+    leo: { claude: 'airy', crate: 1.12, want: MASC, rate: 1.1, pitch: 1.0, skip: 0 },
+    mira: { claude: 'rounded', crate: 0.92, want: FEM, rate: 0.94, pitch: 0.95, skip: 1 }
+  };
+  const Voice = (() => {
+    const sys = window.speechSynthesis || null;
+    let ct = null;               // the artifact tts namespace
+    // 'pending' (asking the viewer, up to 10 s: say nothing meanwhile, so two voices never overlap),
+    // 'ready', 'none' (not in the claude.ai viewer: browser voices), 'off' (the viewer turned reading aloud off)
+    let state = window.claude && typeof window.claude.use === 'function' ? 'pending' : 'none';
+    let busy = false, timer = 0;
+    const subs = [];
+    const emit = () => subs.forEach((f) => { try { f(); } catch (e) {} });
+    if (state === 'pending') {
+      Promise.resolve().then(() => window.claude.use('tts')).then((t) => {
+        if (!t) { state = 'none'; emit(); return; }
+        ct = t; state = 'ready';
+        try {
+          t.onState((e) => {
+            busy = e.state !== 'idle';
+            if (!busy && (e.reason === 'not_granted' || e.reason === 'unavailable')) state = 'off';
+            emit();
+          });
+        } catch (e) {}
+        emit();
+      }, () => { state = 'none'; emit(); });
+    }
+    if (sys && sys.addEventListener) sys.addEventListener('voiceschanged', () => emit());
+    // browser voices, the most natural English ones first
+    function sysVoices() {
+      if (!sys) return [];
+      const score = (x) => (/natural|neural|online/i.test(x.name) ? 100 : /google/i.test(x.name) ? 60 : /premium|enhanced|siri/i.test(x.name) ? 50 : 0) +
+        (/en[-_](us|gb)/i.test(x.lang) ? 5 : 0) + (x.localService === false ? 2 : 0) - (/espeak|desktop/i.test(x.name) ? 10 : 0);
+      return sys.getVoices().filter((x) => /^en([-_]|$)/i.test(x.lang)).sort((a, b) => score(b) - score(a));
+    }
+    const isNatural = (v) => /natural|neural|online|google|premium|enhanced/i.test(v.name);
+    // the coach's voice: 'c:<claude voice>' or 's:<voiceURI>'
+    function choice(c) {
+      const st = VOICE_STYLE[c.id] || VOICE_STYLE.ada;
+      const pickd = cfg.voice2 && cfg.voice2[c.id];
+      if (state === 'ready' || state === 'pending') {
+        if (pickd && pickd.startsWith('c:')) return pickd;
+        if (!pickd) return 'c:' + st.claude;
+      }
+      const all = sysVoices();
+      const uri = pickd && pickd.startsWith('s:') ? pickd.slice(2) : cfg.voices && cfg.voices[c.id];
+      if (uri && all.some((v) => v.voiceURI === uri)) return 's:' + uri;
+      // best fit for the coach among the most natural voices available
+      const top = all.filter((v) => isNatural(v)).length ? all.filter((v) => isNatural(v)) : all;
+      const fit = top.filter((x) => st.want && st.want.test(x.name));
+      const list = fit.length ? fit : top;
+      const v = list[Math.min(st.skip || 0, list.length - 1)];
+      return v ? 's:' + v.voiceURI : null;
+    }
+    function stop() {
+      clearTimeout(timer);
+      if (ct && busy) ct.stop().catch(() => {});
+      if (sys) try { sys.cancel(); } catch (e) {}
+    }
+    function speakNow(text, c, force) {
+      if (!text || (!cfg.voiceOn && !force)) return;
+      c = c || coach();
+      const st = VOICE_STYLE[c.id] || VOICE_STYLE.ada;
+      const ch = choice(c);
+      if (state === 'pending' || state === 'off' || !ch) return;
+      text = text.slice(0, 600);
+      if (ch.startsWith('c:')) {
+        if (state !== 'ready') return;
+        // a new speak() replaces the line still playing; every refusal is fine to skip (no gesture yet, busy,
+        // rate limited, replaced...). not_granted / unavailable: the viewer's choice, so stay silent, don't
+        // fall back to the browser voice
+        ct.speak(text, { voice: ch.slice(2), rate: st.crate, language: 'en' }).catch((e) => {
+          if (e && (e.code === 'not_granted' || e.code === 'unavailable')) { state = 'off'; emit(); }
+        });
+        return;
+      }
+      if (!sys) return;
+      try {
+        sys.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        const v = sysVoices().find((x) => x.voiceURI === ch.slice(2));
+        if (v) { u.voice = v; u.lang = v.lang; }
+        u.rate = st.rate || 1; u.pitch = st.pitch || 1;
+        u.onstart = () => { busy = true; emit(); };
+        u.onend = u.onerror = () => { busy = false; emit(); };
+        sys.speak(u);
+      } catch (e) {}
+    }
+    return {
+      get state() { return state; },
+      get busy() { return busy; },
+      get sys() { return !!sys; },
+      sysVoices, isNatural, choice, stop,
+      speak(text, c, force) { clearTimeout(timer); speakNow(text, c, force); },
+      // for review stepping: only speak once the viewer stops on a move for a moment
+      soon(text, c, ms) { clearTimeout(timer); if (text) timer = setTimeout(() => speakNow(text, c), ms || 450); },
+      canSpeak() { return state === 'ready' || state === 'pending' || (state === 'none' && !!sys); },
+      onChange(f) { subs.push(f); }
+    };
+  })();
+  const speak = (text, c) => Voice.speak(speechText(text), c);
+  // spoken form of a line: no markup, chess moves in words ("Nxe5" -> "knight takes e5")
+  const PW = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' };
+  function speechText(s) {
+    if (!s) return '';
+    return String(s).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+      .replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/…/g, '...')
+      .replace(/\bO-O-O\b/g, 'castles long').replace(/\bO-O\b/g, 'castles')
+      .replace(/\b([KQRBN])?([a-h])?([1-8])?(x)?([a-h][1-8])(?:=([QRBN]))?([+#])?(?![a-z0-9])/g, (all, p, f, r, x, to, pr, ch) => {
+        if (!p && !x && !pr && !ch && !f) return all;   // a plain square
+        const w = [p ? PW[p] : x && f ? f : ''];
+        w.push(x ? 'takes' : p ? 'to' : '');
+        w.push(to);
+        if (pr) w.push('promotes to ' + PW[pr]);
+        if (ch) w.push(ch === '#' ? 'checkmate' : 'check');
+        return w.filter(Boolean).join(' ');
+      }).replace(/\s+/g, ' ').trim();
   }
-  function voiceFor(c) {
-    const all = englishVoices();
-    if (!all.length) return null;
-    const chosen = cfg.voices && cfg.voices[c.id];
-    if (chosen) { const v = all.find((x) => x.voiceURI === chosen); if (v) return v; }
-    const st = VOICE_STYLE[c.id] || {};
-    const fit = all.filter((x) => st.want && st.want.test(x.name));
-    const list = fit.length ? fit : all;
-    return list[Math.min(st.skip || 0, list.length - 1)];
-  }
-  function speak(text, c) {
-    if (!tts || !cfg.voiceOn || !text) return;
-    c = c || coach();
-    try {
-      tts.cancel();
-      const u = new SpeechSynthesisUtterance(String(text).replace(/[“”]/g, '"').replace(/[‘’]/g, "'"));
-      const v = voiceFor(c);
-      if (v) { u.voice = v; u.lang = v.lang; }
-      const st = VOICE_STYLE[c.id] || {};
-      u.rate = st.rate || 1; u.pitch = st.pitch || 1;
-      tts.speak(u);
-    } catch (e) {}
-  }
+  // the first sentence of a block of explanation, for speaking
+  const firstSentence = (h) => { const t = speechText(h); const m = /^(.{12,200}?[.!?])(\s|$)/.exec(t); return m ? m[1] : t.slice(0, 200); };
   function renderVoice() {
-    $('voiceRow').hidden = !tts;
-    $('voiceNote').hidden = !!tts;
-    if (!tts) return;
+    const can = Voice.canSpeak() || Voice.state === 'off';
+    $('voiceRow').hidden = !can;
+    $('voiceNote').hidden = can;
+    if (!can) return;
     $('optVoice').checked = !!cfg.voiceOn;
-    const all = englishVoices(), cur = voiceFor(coach());
-    $('voiceSel').innerHTML = all.length ? all.map((v) => '<option value="' + esc(v.voiceURI) + '"' + (cur && v.voiceURI === cur.voiceURI ? ' selected' : '') + '>' + esc(v.name.replace(/^Microsoft /, '').replace(/ - English.*$/, '')) + (NATURAL.test(v.name) ? ' ★' : '') + '</option>').join('') : '<option>Loading voices…</option>';
-    $('voiceSel').disabled = !cfg.voiceOn || !all.length;
-    $('voiceTest').disabled = !cfg.voiceOn;
+    const cur = Voice.choice(coach());
+    let html = '';
+    if (Voice.state === 'ready' || Voice.state === 'pending') html += '<optgroup label="Natural voices">' + CVOICES.map(([id, name, d]) => '<option value="c:' + id + '"' + (cur === 'c:' + id ? ' selected' : '') + '>' + name + ' · ' + d + '</option>').join('') + '</optgroup>';
+    const sv = Voice.sysVoices();
+    if (sv.length) html += '<optgroup label="This browser’s voices">' + sv.map((v) => '<option value="s:' + esc(v.voiceURI) + '"' + (cur === 's:' + v.voiceURI ? ' selected' : '') + '>' + esc(v.name.replace(/^Microsoft /, '').replace(/ - English.*$/, '')) + (Voice.isNatural(v) ? ' ★' : '') + '</option>').join('') + '</optgroup>';
+    $('voiceSel').innerHTML = html || '<option>Loading voices…</option>';
+    $('voiceSel').disabled = !cfg.voiceOn || !html || Voice.state === 'off';
+    $('voiceTest').disabled = !cfg.voiceOn || Voice.state === 'off';
+    $('voiceTest').textContent = Voice.busy ? 'Stop' : 'Preview';
+    const note = Voice.state === 'off' ? 'Reading aloud is turned off for this page. You can turn it back on in the page’s Permissions menu.'
+      : Voice.state === 'pending' ? 'Checking for natural voices…' : '';
+    $('voiceState').textContent = note;
+    $('voiceState').hidden = !note;
   }
-  if (tts && tts.addEventListener) tts.addEventListener('voiceschanged', () => renderVoice());
+  // the little speaker / stop button in the coach's bubble
+  const SPK = {
+    on: SVG('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
+    off: SVG('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>'),
+    stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg>'
+  };
+  function renderVoiceBtns() {
+    ['pCoachVoice', 'rvCoachVoice'].forEach((id) => {
+      const b = $(id);
+      const show = Voice.canSpeak();
+      b.hidden = !show;
+      if (!show) return;
+      const k = Voice.busy ? 'stop' : cfg.voiceOn ? 'on' : 'off';
+      b.innerHTML = SPK[k];
+      b.dataset.k = k;
+      const label = k === 'stop' ? 'Stop speaking' : k === 'on' ? 'Coach voice on (click to mute)' : 'Coach voice off (click to turn on)';
+      b.title = label; b.setAttribute('aria-label', label);
+      b.classList.toggle('muted', k === 'off');
+    });
+  }
+  Voice.onChange(() => { renderVoiceBtns(); if (mode === 'setup') renderVoice(); });
+  ['pCoachVoice', 'rvCoachVoice'].forEach((id) => $(id).addEventListener('click', () => {
+    if ($(id).dataset.k === 'stop') { Voice.stop(); return; }
+    cfg.voiceOn = !cfg.voiceOn; saveCfg();
+    if (!cfg.voiceOn) Voice.stop();
+    renderVoiceBtns();
+  }));
+
 
   // ================= PLAY =================
-  const cfg = Object.assign({ bot: 'mo', color: 'w', hints: true, takebacks: true, feedback: true, coach: false, evalbar: false, coachId: 'ada', voiceOn: true, voices: {} }, store.get('pawnup.play.cfg', {}));
+  const cfg = Object.assign({ bot: 'mo', color: 'w', hints: true, takebacks: true, feedback: true, coach: false, evalbar: true, threats: true, wheels: 'full', coachId: 'ada', voiceOn: true, voices: {}, voice2: {} }, store.get('pawnup.play.cfg', {}));
   if (!cfg.voices) cfg.voices = {};
+  if (!cfg.voice2) cfg.voice2 = {};
+  if (!['full', 'once', 'off'].includes(cfg.wheels)) cfg.wheels = 'full';
   if (!BOT[cfg.bot]) cfg.bot = 'mo';
   if (!COACH[cfg.coachId]) cfg.coachId = 'ada';
   const saveCfg = () => store.set('pawnup.play.cfg', cfg);
+  // The assists. Each one can be switched on or off, before or during a game; a game played with all of them
+  // off from start to finish counts as "unassisted".
+  const ASSISTS = [['hints', 'Hints'], ['takebacks', 'Takebacks'], ['evalbar', 'Eval bar'], ['threats', 'Threat arrows'], ['feedback', 'Move labels'], ['coach', 'Best move'], ['wheels', 'Training wheels']];
+  const assistOn = (k) => (k === 'wheels' ? cfg.wheels !== 'off' : !!cfg[k]);
+  const unassisted = () => ASSISTS.every(([k]) => !assistOn(k));
   let mode = 'setup';     // setup | game | review
   let G = null;           // the game being played
   let R = null;           // the game being reviewed
   let turnToken = 0;
+  // finished analyses by FEN, so the training wheels can use the engine's verdict without waiting for it
+  const done = new Map();
+  const peek = (fen) => done.get(fen) || null;
+  const warm = (fen) => analysis(fen).then((a) => { if (a) { done.set(fen, a); if (done.size > 60) done.delete(done.keys().next().value); } return a; });
   const pBoard = new Board($('pBoard'), {
     movable: () => {
-      if (mode === 'game' && G && !G.over && !G.busy && G.g.turn() === G.you) return G.you;
+      if (mode === 'game' && G && !G.over && !G.busy && !G.warn && G.g.turn() === G.you) return G.you;
       if (mode === 'review' && R && R.retry && !R.retry.done) return R.retry.color;
       return null;
     },
@@ -824,25 +1470,30 @@
     chip.lastElementChild.textContent = s === 'loading' ? 'Starting Stockfish…' : s === 'ready' ? (kind === 'slow' ? 'Stockfish 10 ready (slow mode)' : 'Stockfish 19 ready') : 'The engine couldn’t start. Reload the page to try again.';
   });
 
+  function renderAssistToggles() {
+    $('optHints').checked = cfg.hints; $('optFeedback').checked = cfg.feedback; $('optCoach').checked = cfg.coach;
+    $('optTakebacks').checked = cfg.takebacks; $('optEval').checked = cfg.evalbar; $('optThreats').checked = cfg.threats;
+    document.querySelectorAll('#wheelsSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.wheels === cfg.wheels)));
+    $('setupUA').hidden = !unassisted();
+  }
   function renderSetup() {
     const b = BOT[cfg.bot];
-    $('botHero').innerHTML = botAv(b) + '<div><h2>' + esc(b.name) + '</h2><span class="r">Rating ' + rText(b) + '</span></div>';
+    $('botHero').innerHTML = botAv(b) + '<div><h2>' + esc(b.name) + '</h2><span class="r">Rating ' + rText(b) + ' · ' + esc(b.tag) + '</span></div>';
     $('botBio').textContent = b.bio;
     $('botGroups').innerHTML = GROUPS.map(([label, lo, hi]) => '<div><div class="label">' + label + '</div><div class="bot-grid">' +
-      BOTS.filter((x) => x.r >= lo && x.r < hi).map((x) => '<button class="bot-tile" type="button" data-bot="' + x.id + '" aria-pressed="' + (x.id === cfg.bot) + '" title="' + esc(x.name) + ' (' + rText(x) + ')">' + botAv(x) + rText(x) + '</button>').join('') +
+      BOTS.filter((x) => x.r >= lo && x.r < hi).map((x) => '<button class="bot-tile" type="button" data-bot="' + x.id + '" aria-pressed="' + (x.id === cfg.bot) + '" title="' + esc(x.name) + ' (' + rText(x) + '): ' + esc(x.tag) + '">' + botAv(x) + rText(x) + '</button>').join('') +
       '</div></div>').join('');
     $('coachPick').innerHTML = COACHES.map((c) => '<button class="coach-tile" type="button" data-coach="' + c.id + '" aria-pressed="' + (c.id === cfg.coachId) + '"><span class="coach-av">' + c.av + '</span><span><b>' + esc(c.name) + '</b><small>' + esc(c.style) + '</small></span></button>').join('');
     $('coachBio').textContent = coach().bio;
     renderVoice();
     document.querySelectorAll('#colorSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.color === cfg.color)));
-    $('optHints').checked = cfg.hints; $('optFeedback').checked = cfg.feedback; $('optCoach').checked = cfg.coach;
-    $('optTakebacks').checked = cfg.takebacks; $('optEval').checked = cfg.evalbar;
+    renderAssistToggles();
     const games = store.get('pawnup.games', []);
     $('recentCard').hidden = !games.length;
     $('recentList').innerHTML = games.slice(0, 6).map((r) => {
       const b2 = BOT[r.bot] || BOTS[0];
       const res = r.winner === r.you ? 'win' : r.winner ? 'loss' : 'draw';
-      return '<div class="recent-row">' + botAv(b2) + '<span class="meta"><b>' + esc(b2.name) + '</b> · you played ' + SIDE[r.you] + ' · ' + Math.ceil(r.moves.length / 2) + ' moves</span>' +
+      return '<div class="recent-row">' + botAv(b2) + '<span class="meta"><b>' + esc(b2.name) + '</b> · ' + (r.drill ? esc(r.drill) : 'you played ' + SIDE[r.you]) + ' · ' + Math.ceil(r.moves.length / 2) + ' moves' + (r.ua ? ' <span class="ua-badge sm">Unassisted</span>' : '') + '</span>' +
         '<span class="res ' + res + '">' + (res === 'win' ? 'Won' : res === 'loss' ? 'Lost' : 'Draw') + '</span><button class="btn sm" type="button" data-review="' + r.id + '">Review</button></div>';
     }).join('');
     // show the chosen bot across the board while choosing
@@ -852,24 +1503,50 @@
       pBoard.arrows = []; pBoard.badge = null; pBoard.hints = []; pBoard.premove = null;
       pBoard.set(g, null);
       renderBars({ bot: b, you: cfg.color === 'b' ? 'b' : 'w', g });
+      hideChat();
       $('pEval').hidden = true;
     }
   }
   $('botGroups').addEventListener('click', (e) => { const t = e.target.closest('[data-bot]'); if (!t) return; cfg.bot = t.dataset.bot; saveCfg(); renderSetup(); });
   $('coachPick').addEventListener('click', (e) => { const t = e.target.closest('[data-coach]'); if (!t) return; cfg.coachId = t.dataset.coach; saveCfg(); renderSetup(); speak(coach().start); });
-  $('optVoice').addEventListener('change', (e) => { cfg.voiceOn = e.target.checked; saveCfg(); renderVoice(); if (cfg.voiceOn) speak(coach().start); else if (tts) tts.cancel(); });
-  $('voiceSel').addEventListener('change', (e) => { cfg.voices[cfg.coachId] = e.target.value; saveCfg(); speak(pick(coach().say.best)); });
-  $('voiceTest').addEventListener('click', () => speak(coach().start));
+  $('optVoice').addEventListener('change', (e) => { cfg.voiceOn = e.target.checked; saveCfg(); renderVoice(); renderVoiceBtns(); if (cfg.voiceOn) speak(coach().start); else Voice.stop(); });
+  $('voiceSel').addEventListener('change', (e) => { cfg.voice2[cfg.coachId] = e.target.value; saveCfg(); speak(pick(coach().say.best) + ' ' + pick(coach().say.great)); });
+  $('voiceTest').addEventListener('click', () => { if (Voice.busy) Voice.stop(); else speak(coach().start); });
   $('colorSeg').addEventListener('click', (e) => { const t = e.target.closest('[data-color]'); if (!t) return; cfg.color = t.dataset.color; saveCfg(); renderSetup(); });
-  [['optHints', 'hints'], ['optFeedback', 'feedback'], ['optCoach', 'coach'], ['optTakebacks', 'takebacks'], ['optEval', 'evalbar']].forEach(([id, k]) => {
-    $(id).addEventListener('change', () => { cfg[k] = $(id).checked; saveCfg(); });
+  [['optHints', 'hints'], ['optFeedback', 'feedback'], ['optCoach', 'coach'], ['optTakebacks', 'takebacks'], ['optEval', 'evalbar'], ['optThreats', 'threats']].forEach(([id, k]) => {
+    $(id).addEventListener('change', () => { cfg[k] = $(id).checked; saveCfg(); renderAssistToggles(); });
   });
+  $('wheelsSeg').addEventListener('click', (e) => { const t = e.target.closest('[data-wheels]'); if (!t) return; cfg.wheels = t.dataset.wheels; saveCfg(); renderAssistToggles(); });
   $('recentList').addEventListener('click', (e) => {
     const t = e.target.closest('[data-review]'); if (!t) return;
     const rec = store.get('pawnup.games', []).find((r) => r.id === t.dataset.review);
     if (rec) startReview(rec);
   });
   $('playBtn').addEventListener('click', () => startGame());
+
+  // the assists during a game: one chip each
+  function renderAssistChips() {
+    $('pAssist').innerHTML = ASSISTS.map(([k, label]) => '<button type="button" class="chip" data-assist="' + k + '" aria-pressed="' + assistOn(k) + '"' +
+      (k === 'wheels' ? ' title="Training wheels: ' + (cfg.wheels === 'full' ? 'always warn' : cfg.wheels === 'once' ? 'warn once a game' : 'off') + ' (click to change)"' : '') + '>' +
+      label + (k === 'wheels' && cfg.wheels === 'once' ? ' ×1' : '') + '</button>').join('');
+    $('gameUA').hidden = !(G && !G.assisted && unassisted());
+  }
+  $('pAssist').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-assist]');
+    if (!t) return;
+    const k = t.dataset.assist;
+    if (k === 'wheels') cfg.wheels = cfg.wheels === 'full' ? 'once' : cfg.wheels === 'once' ? 'off' : 'full';
+    else cfg[k] = !cfg[k];
+    saveCfg();
+    if (!G) return;
+    if (!unassisted()) G.assisted = true;
+    const mine = !G.over && !G.warn && G.g.turn() === G.you;
+    if (k === 'evalbar' && cfg.evalbar) { const fen = G.g.fen(), id = G.id; warm(fen).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
+    if (k === 'threats' && mine) { if (cfg.threats) drawThreats(); else { pBoard.arrows = []; pBoard.render(); } }
+    if (k === 'coach' && cfg.coach && mine) showBest(true);
+    if (k === 'hints' && !cfg.hints) { pBoard.hints = []; pBoard.render(); }
+    renderGame();
+  });
 
   function showPanel(which) {
     mode = which;
@@ -878,34 +1555,68 @@
     $('pReview').hidden = which !== 'review';
   }
 
-  function capturedBy(g) {
-    // pieces each side has taken, worked out from what is missing on the board
-    const start = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+  function capturedBy(g, fen0) {
+    // pieces each side has taken, worked out from what is missing on the board (compared with the start position)
+    let start = { w: { p: 8, n: 2, b: 2, r: 2, q: 1 }, b: { p: 8, n: 2, b: 2, r: 2, q: 1 } };
+    if (fen0) {
+      start = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+      parseB(fen0).forEach((p) => { if (p && p.t !== 'k') start[p.c][p.t]++; });
+    }
     const have = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
     parseB(g.fen()).forEach((p) => { if (p && p.t !== 'k') have[p.c][p.t]++; });
     const out = { w: [], b: [] };
     const mat = { w: 0, b: 0 };
     for (const c of ['w', 'b']) for (const t of ['q', 'r', 'b', 'n', 'p']) {
       mat[c] += have[c][t] * VAL[t];
-      for (let i = have[c][t]; i < start[t]; i++) out[other(c)].push(c + t);
+      for (let i = have[c][t]; i < start[c][t]; i++) out[other(c)].push(c + t);
     }
     return { out, diff: mat.w - mat.b };
   }
-  function barHTML(name, rating, av, caps, adv, side, thinking) {
-    return av + '<span class="pinfo"><span class="pline"><span class="pname">' + esc(name) + '</span>' + (rating ? '<span class="pmeta">(' + rating + ')</span>' : '') +
-      (thinking ? '<span class="dots" aria-label="Thinking"><i></i><i></i><i></i></span>' : '') + '</span>' +
-      '<span class="caps">' + caps.map((c) => '<i>' + pcSpan(c) + '</i>').join('') + (adv > 0 ? '<em class="adv">+' + adv + '</em>' : '') + '</span></span>' +
-      '<span class="side-dot ' + side + '" title="' + SIDE[side] + '"></span>';
+  function barHTML(o) {
+    return o.av + '<span class="pinfo"><span class="pline"><span class="pname">' + esc(o.name) + '</span>' + (o.rating ? '<span class="pmeta">' + o.rating + '</span>' : '') +
+      (o.tag ? '<span class="ptag">' + esc(o.tag) + '</span>' : '') +
+      (o.thinking ? '<span class="thinking" role="status"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>thinking</span>' : '') + '</span>' +
+      '<span class="caps">' + o.caps.map((c) => '<i>' + pcSpan(c) + '</i>').join('') + (o.adv > 0 ? '<em class="adv">+' + o.adv + '</em>' : '') + '</span></span>' +
+      '<span class="side-dot ' + o.side + '" title="' + SIDE[o.side] + '"></span>';
   }
   const youAv = '<span class="avatar me"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8.2" r="4.6"/><path d="M2.5 24c.4-6 4.3-9.4 9.5-9.4s9.1 3.4 9.5 9.4z"/></svg></span>';
+  let botBarId = 'pTop';
   function renderBars(o) {
-    const { out, diff } = capturedBy(o.g);
+    const { out, diff } = capturedBy(o.g, o.fen0);
     const botSide = other(o.you);
     const youTop = pBoard.flip ? o.you === 'w' : o.you === 'b';
-    const youBar = barHTML('You', null, youAv, out[o.you], o.you === 'w' ? diff : -diff, o.you, false);
-    const botBar = barHTML(o.bot.name, rText(o.bot), botAv(o.bot), out[botSide], botSide === 'w' ? diff : -diff, botSide, !!o.thinking);
-    $('pTop').innerHTML = youTop ? youBar : botBar;
-    $('pBottom').innerHTML = youTop ? botBar : youBar;
+    const youBar = barHTML({ name: 'You', av: youAv, caps: out[o.you], adv: o.you === 'w' ? diff : -diff, side: o.you });
+    const botBar = barHTML({ name: o.bot.name, rating: rText(o.bot), tag: o.bot.tag, av: botAv(o.bot, o.thinking ? 'is-thinking' : '').replace('<span class="bot-av', '<span title="' + esc(o.bot.bio) + '" class="bot-av'),
+      caps: out[botSide], adv: botSide === 'w' ? diff : -diff, side: botSide, thinking: !!o.thinking });
+    $('pTop').firstElementChild.innerHTML = youTop ? youBar : botBar;
+    $('pBottom').firstElementChild.innerHTML = youTop ? botBar : youBar;
+    $('pTop').classList.toggle('bot-bar', !youTop); $('pBottom').classList.toggle('bot-bar', youTop);
+    const id = youTop ? 'pBottom' : 'pTop';
+    if (id !== botBarId) { hideChat(); botBarId = id; }
+  }
+  // the bot's speech bubble, on its own player bar; it fades after a few seconds
+  let chatTimer = 0;
+  function hideChat() { clearTimeout(chatTimer); ['pTop', 'pBottom'].forEach((id) => { $(id).lastElementChild.hidden = true; }); }
+  function showChat(text) {
+    if (!text) return;
+    hideChat();
+    const el = $(botBarId).lastElementChild;
+    el.firstElementChild.textContent = text;
+    el.classList.remove('out', 'pop');
+    el.hidden = false;
+    void el.offsetWidth;
+    el.classList.add('pop');
+    chatTimer = setTimeout(() => { el.classList.add('out'); chatTimer = setTimeout(() => { el.hidden = true; }, 450); }, Math.max(4500, 2600 + text.length * 55));
+  }
+  // the bot's card in the side panel: who you are playing, and the drill's goal when there is one
+  function renderBotCard() {
+    const b = BOT[(G || (R && R.rec) || { bot: cfg.bot }).bot] || BOTS[0];
+    $('sayAv').outerHTML = botAv(b).replace('class="bot-av"', 'class="bot-av" id="sayAv"');
+    $('botCardName').innerHTML = '<b>' + esc(b.name) + '</b><span class="pmeta">' + rText(b) + '</span><span class="ptag">' + esc(b.tag) + '</span>';
+    $('sayText').textContent = b.bio;
+    const d = G && G.drill;
+    $('pDrill').hidden = !d;
+    if (d) { $('pDrillTitle').textContent = d.title || 'Play it out'; $('pDrillGoal').textContent = d.goal || ''; }
   }
 
   function setEvalBar(ev) {
@@ -922,16 +1633,26 @@
   }
 
   // ---------- a game ----------
-  function newGameRecord(you, startSans) {
-    const g = new Chess();
+  // opt (all optional): { fen: start position, bot: id, you: 'w'|'b', title, goal (a drill from PU.playFrom), rematch }
+  function newGameRecord(you, startSans, opt) {
+    opt = opt || {};
+    const g = new Chess(opt.fen || undefined);
     const fens = [g.fen()], moves = [], sans = [];
     for (const s of startSans || []) { const m = g.move(s); if (!m) break; moves.push(uciOf(m)); sans.push(m.san); fens.push(g.fen()); }
-    return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: Date.now(), bot: cfg.bot, you, g, fens, moves, sans, over: null, live: {}, cls: {}, hints: 0, hintStep: 0 };
+    return {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: Date.now(), bot: opt.bot || cfg.bot, you, g, fens, moves, sans, over: null, live: {}, cls: {}, hints: 0, hintStep: 0,
+      fen0: opt.fen || null, drill: opt.title || opt.goal ? { title: opt.title || '', goal: opt.goal || '' } : null, opt,
+      assisted: !unassisted(), warned: 0, takebacks: 0, fast: 0, said: {}, chatPly: -9, spot: null, botEval: null, lastMove: null
+    };
   }
-  function startGame(startSans) {
+  function startGame(startSans, opt) {
+    opt = opt || {};
     Engine.boot();
-    const you = cfg.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : cfg.color;
-    G = newGameRecord(you, startSans);
+    const col = opt.you || cfg.color;
+    const you = col === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : col;
+    hideWarn();
+    Engine.cancel('bot'); cancelCoach();
+    G = newGameRecord(you, startSans, opt);
     turnToken++;
     R = null;
     showPanel('game');
@@ -939,10 +1660,14 @@
     pBoard.arrows = []; pBoard.badge = null; pBoard.hints = []; pBoard.premove = null; pBoard.clearAnno();
     $('overCard').hidden = true;
     $('pTools').hidden = false;
-    say(BOT[G.bot].hi);
-    setCoach(null, you === 'w' ? 'You play White' : 'You play Black', '<p class="why">' + (you === G.g.turn() ? 'Your move.' : esc(BOT[G.bot].name) + ' moves first.') + '</p>', null, coach().start);
-    window.PU.sfx.start();
+    $('resignConfirm').hidden = true;
+    renderBotCard();
     renderGame();
+    botSay([[opt.rematch ? 'rematch' : 'hi']]);
+    const b = BOT[G.bot];
+    const goal = G.drill && G.drill.goal ? '<b>Goal:</b> ' + esc(G.drill.goal) + '. ' : '';
+    setCoach(null, G.drill ? G.drill.title || 'Play it out' : you === 'w' ? 'You play White' : 'You play Black', '<p class="why">' + goal + (you === G.g.turn() ? 'Your move.' : esc(b.name) + ' moves first.') + '</p>', null, coach().start);
+    window.PU.sfx.start();
     saveCur();
     nextTurn();
   }
@@ -952,22 +1677,25 @@
   }
   function renderGame() {
     if (!G) return;
-    pBoard.set(G.g, lastMoveOf(G));
-    renderBars({ bot: BOT[G.bot], you: G.you, g: G.g, thinking: G.thinking });
+    if (!G.warn) pBoard.set(G.g, lastMoveOf(G));   // a training-wheels warning shows the move you're about to play
+    renderBars({ bot: BOT[G.bot], you: G.you, g: G.g, thinking: G.thinking, fen0: G.fen0 });
     $('pEval').hidden = !cfg.evalbar;
-    const yourTurn = !G.over && G.g.turn() === G.you;
+    const yourTurn = !G.over && !G.warn && G.g.turn() === G.you;
     $('bestBtn').innerHTML = UI.bulb + 'Hint';
     $('threatBtn').innerHTML = UI.eye + 'Threats';
     $('undoBtn').innerHTML = UI.undo + 'Takeback';
     $('flipBtn').innerHTML = UI.flip + 'Flip';
     $('resignBtn').innerHTML = UI.flag + 'Resign';
     $('bestBtn').disabled = !cfg.hints || !yourTurn;
-    $('bestBtn').title = cfg.hints ? 'A nudge first; press again to see the move' : 'Turn on hints before the game';
-    $('threatBtn').disabled = !yourTurn;
-    $('undoBtn').disabled = !cfg.takebacks || !!G.over || !G.moves.some((u, i) => G.fens[i].split(' ')[1] === G.you);
+    $('bestBtn').title = cfg.hints ? 'A nudge first; press again to see the move' : 'Turn on hints under Assists';
+    $('threatBtn').disabled = !cfg.threats || !yourTurn;
+    $('threatBtn').title = cfg.threats ? 'What your opponent threatens right now' : 'Turn on threat arrows under Assists';
+    $('undoBtn').disabled = !cfg.takebacks || !!G.over || !!G.warn || !G.moves.some((u, i) => G.fens[i].split(' ')[1] === G.you);
+    $('undoBtn').title = cfg.takebacks ? 'Undo your last move' : 'Turn on takebacks under Assists';
     $('resignBtn').disabled = !!G.over;
     renderMoveList($('pMoves'), G.sans, G.fens, G.live, null);
     $('pOpening').textContent = openingName(G.fens) || '';
+    renderAssistChips();
   }
   function renderMoveList(el, sans, fens, clsMap, cur) {
     if (!sans.length) { el.innerHTML = '<span class="empty">No moves yet.</span>'; return; }
@@ -988,14 +1716,78 @@
     if (curEl) { const top = curEl.offsetTop - el.offsetTop; if (top < el.scrollTop || top > el.scrollTop + el.clientHeight - 30) el.scrollTop = top - 60; }
     if (cur === null) el.scrollTop = el.scrollHeight;
   }
-  function say(text) {
-    if (!G && !R) return;
-    const b = BOT[(G || R.rec).bot];
-    $('sayAv').outerHTML = botAv(b).replace('class="bot-av"', 'class="bot-av" id="sayAv"');
-    $('sayText').innerHTML = '<b>' + esc(b.name) + '</b>' + esc(text);
+
+  // ---------- bot chat (tech.md §2): events -> at most one line every two moves ----------
+  const CHAT_PRI = { hi: 9, rematch: 9, win: 9, loss: 9, draw: 9, resign: 9, oops: 8, spot: 7, ublunder: 7, ugreat: 7, promo: 7, confident: 6, nervous: 6, took: 6, qtrade: 5, takeback: 5, fast: 5, endgame: 5, open: 4, lost: 4, castle: 3, check: 3 };
+  const CHAT_ODDS = { took: 0.75, lost: 0.5, castle: 0.5, check: 0.4, open: 0.85, endgame: 0.8, qtrade: 0.85, spot: 0.9, fast: 0.8 };
+  const CHAT_ONCE = ['open', 'endgame', 'qtrade', 'confident', 'nervous', 'fast', 'takeback'];
+  function botSay(events) {
+    if (!G || !events.length) return;
+    const ply = G.moves.length;
+    const ok = events.filter(([k]) => {
+      const pr = CHAT_PRI[k] || 1;
+      if (CHAT_ONCE.includes(k) && G.said[k]) return false;
+      if (pr >= 9) return true;
+      if (ply - G.chatPly < (pr >= 7 ? 3 : 4)) return false;
+      return Math.random() < (CHAT_ODDS[k] || 1);
+    }).sort((a, b) => (CHAT_PRI[b[0]] || 1) - (CHAT_PRI[a[0]] || 1));
+    if (!ok.length) return;
+    const [k, vars] = ok[0];
+    const text = botLine(BOT[G.bot], k, vars);
+    if (!text) return;
+    G.said[k] = true; G.chatPly = ply;
+    showChat(text);
   }
-  // The coach's speech bubble. line = the coach's own words in their voice (optional)
-  function coachCard(prefix, cls, title, body, icon, line) {
+  const queensOn = (fen) => (fen.split(' ')[0].match(/q/gi) || []).length;
+  const endgameAt = (fen) => parseB(fen).reduce((s, p) => s + (p && p.t !== 'p' && p.t !== 'k' ? VAL[p.t] : 0), 0) <= 20;
+  // facts about the game after any move: queens traded, endgame reached, an opening with a name, how the bot feels
+  function boardEvents(ev, info) {
+    const n = G.moves.length;
+    if (n >= 2 && queensOn(G.fens[n]) === 0 && queensOn(G.fens[n - 2]) >= 2) ev.push(['qtrade']);
+    if (n > 16 && endgameAt(G.fens[n])) ev.push(['endgame']);
+    if (n >= 5 && n <= 20 && !G.said.open) { const op = openingName(G.fens); if (op) ev.push(['open', { o: op.split(':')[0] }]); }
+    if (info && info.top !== null) {
+      if (info.top >= 300 && !(G.botEval >= 200)) ev.push(['confident']);
+      if (info.top <= -300 && !(G.botEval <= -200)) ev.push(['nervous']);
+    }
+  }
+  function userEvents(m, fenBefore) {
+    const ev = [];
+    if (m.captured) {
+      // a piece the bot had left hanging, or a fair trade
+      if (Coach.hangers(fenBefore, other(G.you), 2).some((h) => h.sq === m.to)) ev.push(['oops', { p: NAME[m.captured] }]);
+      else if (VAL[m.captured] >= 3) ev.push(['lost', { p: NAME[m.captured] }]);
+    }
+    // a piece you just left hanging: bots above 700 notice it (and say so if they take it)
+    G.spot = null;
+    if (BOT[G.bot].r > 700) {
+      const before = new Set(Coach.hangers(fenBefore, G.you, 2).map((h) => h.sq));
+      const fresh = Coach.hangers(G.g.fen(), G.you, 2).find((h) => !before.has(h.sq) || h.sq === m.to);
+      if (fresh) G.spot = fresh.sq;
+    }
+    G.fast = Date.now() - (G.turnAt || 0) < 1500 && G.moves.length > 10 ? G.fast + 1 : 0;
+    if (G.fast >= 3) ev.push(['fast']);
+    boardEvents(ev, null);
+    botSay(ev);
+  }
+  function botEvents(m, info) {
+    const ev = [];
+    if (m.captured) {
+      if (G.spot === m.to && BOT[G.bot].r > 700) ev.push(['spot', { p: NAME[m.captured] }]);
+      else if (VAL[m.captured] >= 3) ev.push(['took', { p: NAME[m.captured] }]);
+    }
+    G.spot = null;
+    if (m.promotion) ev.push(['promo']);
+    if (m.flags.includes('k') || m.flags.includes('q')) ev.push(['castle']);
+    if (m.san.includes('+')) ev.push(['check']);
+    boardEvents(ev, info);
+    botSay(ev);
+  }
+
+  // The coach's speech bubble. line = the coach's own words in their voice (optional), spoken aloud together with
+  // `extra` (at most one sentence of the reason; only spoken, the full text is on screen). soon: wait until the
+  // viewer stops on a move for a moment (review stepping)
+  function coachCard(prefix, cls, title, body, icon, line, extra, soon) {
     const box = $(prefix);
     box.className = 'card feedback coach-card' + (cls ? ' cls' : '');
     box.style.setProperty('--cc', cls ? 'var(--c-' + cls + ')' : '');
@@ -1006,16 +1798,18 @@
     $(prefix + 'Title').textContent = title;
     $(prefix + 'Say').textContent = line || '';
     $(prefix + 'Say').hidden = !line;
-    if (line) speak(line);
+    const spoken = speechText([line, extra].filter(Boolean).join(' '));
+    if (spoken) { if (soon) Voice.soon(spoken, coach()); else Voice.speak(spoken, coach()); }
     $(prefix + 'Body').innerHTML = body || '';
+    renderVoiceBtns();
   }
-  const setCoach = (cls, title, body, icon, line) => coachCard('pCoach', cls, title, body, icon, line);
-  const setRvCoach = (cls, title, body, icon, line) => coachCard('rvCoach', cls, title, body, icon, line);
+  const setCoach = (cls, title, body, icon, line, extra) => coachCard('pCoach', cls, title, body, icon, line, extra);
+  const setRvCoach = (cls, title, body, icon, line, extra) => coachCard('rvCoach', cls, title, body, icon, line, extra, true);
   const paras = (parts) => parts.filter(Boolean).map((p) => '<p class="why">' + p + '</p>').join('');
 
   function saveCur() {
     if (!G || G.over) { store.del('pawnup.play.cur'); return; }
-    store.set('pawnup.play.cur', { id: G.id, date: G.date, bot: G.bot, you: G.you, moves: G.moves, live: G.live, hints: G.hints });
+    store.set('pawnup.play.cur', { v: 2, id: G.id, date: G.date, bot: G.bot, you: G.you, moves: G.moves, live: G.live, hints: G.hints, fen0: G.fen0 || undefined, drill: G.drill || undefined, assisted: G.assisted, warned: G.warned, takebacks: G.takebacks });
   }
   function overState(g) {
     if (g.in_checkmate()) return { winner: other(g.turn()), reason: 'checkmate' };
@@ -1029,11 +1823,12 @@
     if (!G) return;
     const o = overState(G.g);
     if (o) { endGame(o); return; }
-    if (cfg.evalbar) { const fen = G.g.fen(), id = G.id; analysis(fen).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
+    if (cfg.evalbar) { const fen = G.g.fen(), id = G.id; warm(fen).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
     if (G.g.turn() === G.you) yourTurn(); else botTurn();
   }
   function yourTurn() {
     G.hintStep = 0;
+    G.turnAt = Date.now();
     pBoard.hints = [];
     renderGame();
     if (pBoard.premove) {
@@ -1043,27 +1838,48 @@
       return;
     }
     if (cfg.coach) showBest(true);
-    else analysis(G.g.fen()); // warm up, so hints and the rating of your move are quick
+    else { warm(G.g.fen()); if (cfg.threats) drawThreats(); } // warm up, so hints, the rating of your move and the training wheels are quick
+  }
+  // threat arrows (an assist): what your opponent could take, or mate with, if you ignored it
+  function drawThreats() {
+    if (!G || G.over || G.g.turn() !== G.you) return;
+    const ts = Coach.threatsAgainst(G.g.fen(), G.you).filter((t) => t.u);
+    if (!ts.length) return;
+    pBoard.arrows = ts.slice(0, 3).map((t) => ({ from: t.u.slice(0, 2), to: t.u.slice(2, 4), color: ARROW.bad, op: 0.55 }));
+    pBoard.render();
   }
   async function botTurn() {
     const token = ++turnToken;
     const bot = BOT[G.bot];
     G.thinking = true; renderGame();
     const t0 = Date.now();
-    const u = await botPick(G.g, bot, G.moves.length);
-    const think = bot.r >= 2800 ? 300 + Math.random() * 500 : 450 + Math.random() * 900;
+    const fen = G.g.fen(), last = G.lastMove;
+    const res = await Brain.pick(G.g, bot.r, G.moves.length);
+    if (token !== turnToken || !G || G.over) return;
+    if (!res) { G.thinking = false; renderGame(); setCoach(null, 'The engine stopped', '<p class="why">The bot couldn’t find a move. Reload the page to restart the engine.</p>'); return; }
+    const { u, info } = res;
+    // a human-like pause: quick for forced moves and recaptures, longer when the position is tense (tech.md §2)
+    const m0 = new Chess(fen).move(mv(u));
+    const think = Brain.thinkMs(bot.r, {
+      legal: info.legal, book: info.book, check: G.g.in_check(),
+      recapture: !!(m0 && m0.captured && last && last.captured && last.to === m0.to),
+      capture: G.g.moves({ verbose: true }).some((x) => x.captured),
+      close: info.top !== null && info.second !== null && info.top - info.second <= 30,
+      swing: info.top !== null && G.botEval !== null && Math.abs(info.top - G.botEval) >= (bot.r <= 1000 ? 150 : 100),   // shallow searches of the low bots are noisier
+      after: !!(last && last.captured)
+    });
     const wait = think - (Date.now() - t0);
     if (wait > 0) await sleep(wait);
     if (token !== turnToken || !G || G.over) return;
     G.thinking = false;
-    if (!u) { renderGame(); setCoach(null, 'The engine stopped', '<p class="why">The bot couldn’t find a move. Reload the page to restart the engine.</p>'); return; }
     pBoard.arrows = []; // your move's label stays until you move again, like chess.com
     const m = G.g.move(mv(u));
     if (!m) return;
     record(m);
+    G.lastMove = m;
     moveSound(m, G.g, true);
-    if (m.captured && VAL[m.captured] >= 3 && Math.random() < 0.8) say(chat('took', NAME[m.captured]));
-    else if (m.san.includes('+') && !m.san.includes('#') && Math.random() < 0.3) say(chat('check'));
+    botEvents(m, info);
+    if (info.top !== null) G.botEval = info.top;
     saveCur();
     if (cfg.feedback) oppFeedback(G.moves.length - 1);
     nextTurn();
@@ -1071,14 +1887,91 @@
   function record(m) {
     G.moves.push(uciOf(m)); G.sans.push(m.san); G.fens.push(G.g.fen());
   }
+
+  // ---------- training wheels: stop before a move that hangs a piece, ignores a threat or allows mate in one ----------
+  // A quick static check (capture counting on every square, plus mate in one). When the engine has already
+  // finished its search of the position and ranks the move near the top, it is a real sacrifice or a fine
+  // trade, so no warning.
+  function wheelsCheck(fen, m, fenAfter) {
+    if (cfg.wheels === 'off' || (cfg.wheels === 'once' && G.warned >= 1)) return null;
+    const me = G.you, opp = other(me);
+    const after = new Chess(fenAfter);
+    if (after.in_checkmate() || after.in_draw()) return null;
+    const A = peek(fen);
+    if (A && A.lines && A.lines.length) {
+      const sg = me === 'w' ? 1 : -1;
+      const l = A.lines.find((x) => x.u === uciOf(m));
+      if (l && sg * (cpScore(A.lines[0].e) - cpScore(l.e)) < 120) return null;
+    }
+    const mates = Coach.mateMoves(fenAfter, opp);
+    if (mates.length) return { kind: 'mate', u: uciOf(mates[0]), san: mates[0].san };
+    const gain = m.captured ? VAL[m.captured] : 0;
+    const before = Coach.hangers(fen, me, 2), aft = Coach.hangers(fenAfter, me, 2);
+    const arrow = (sq) => Coach.threatsAgainst(fenAfter, me).find((t) => t.kind === 'piece' && t.sq === sq) || {};
+    const fresh = aft.filter((h) => h.sq === m.to || !before.some((b) => b.sq === h.sq));
+    if (fresh.length && fresh[0].v - gain >= 2) { const t = arrow(fresh[0].sq); return { kind: 'hang', sq: fresh[0].sq, t: fresh[0].t, u: t.u, by: t.by }; }
+    const still = before.filter((b) => b.sq !== m.from && aft.some((a) => a.sq === b.sq && a.v >= 2));
+    if (still.length && gain < VAL[still[0].t] && !/[+#]/.test(m.san)) { const t = arrow(still[0].sq); return { kind: 'ignore', sq: still[0].sq, t: still[0].t, u: t.u, by: t.by }; }
+    return null;
+  }
+  function showWarn(w, from, to, promo, m) {
+    G.warn = { from, to, promo };
+    G.warned++;
+    const tmp = new Chess(G.g.fen());
+    tmp.move(promo ? { from, to, promotion: promo } : { from, to });
+    pBoard.premove = null;
+    pBoard.set(tmp, { from: m.from, to: m.to });
+    pBoard.arrows = w.u ? [{ from: w.u.slice(0, 2), to: w.u.slice(2, 4), color: ARROW.bad, op: 0.85 }] : [];
+    pBoard.render();
+    const yours = 'your ' + NAME[w.t] + ' on ' + w.sq;
+    const text = w.kind === 'mate' ? 'After ' + m.san + ', ' + BOT[G.bot].name + ' can checkmate you with ' + w.san + '.'
+      : w.kind === 'hang' ? 'After ' + m.san + ', ' + yours + ' can be taken' + (w.by ? ' by the ' + NAME[w.by] : '') + ' for free.'
+        : cap(yours) + ' is under attack, and ' + m.san + ' doesn’t save it.';
+    $('pWarnTitle').textContent = w.kind === 'mate' ? 'Careful: that allows checkmate!' : 'Careful!';
+    $('pWarnText').textContent = text;
+    $('pWarnNote').textContent = cfg.wheels === 'once' ? 'Training wheels: once a game, so this is this game’s only warning.' : 'Training wheels are on. Change them under Assists.';
+    $('pWarn').hidden = false;
+    try { $('pWarnBack').focus({ preventScroll: true }); } catch (e) {}
+    renderGame();
+    speak(w.kind === 'mate' ? 'Careful! That allows checkmate.' : 'Careful! ' + text);
+  }
+  function hideWarn() { $('pWarn').hidden = true; if (G) G.warn = null; }
+  $('pWarnBack').addEventListener('click', () => {
+    if (!G || !G.warn) return;
+    hideWarn();
+    pBoard.arrows = [];
+    renderGame();
+    setCoach(null, 'Good call', '<p class="why">Before every move, ask: what can my opponent take or attack after it?</p>', UI.undo);
+    if (cfg.threats) drawThreats();
+  });
+  $('pWarnGo').addEventListener('click', () => {
+    if (!G || !G.warn) return;
+    const w = G.warn;
+    hideWarn();
+    pBoard.arrows = [];
+    commitUserMove(w.from, w.to, w.promo);
+  });
+
   async function userMove(from, to, promo) {
+    if (!G || G.over || G.warn || G.g.turn() !== G.you) return;
+    const fen = G.g.fen();
+    const test = new Chess(fen);
+    const m = test.move(promo ? { from, to, promotion: promo } : { from, to });
+    if (!m) { pBoard.render(); return; }
+    const w = wheelsCheck(fen, m, test.fen());
+    if (w) { showWarn(w, from, to, promo, m); return; }
+    commitUserMove(from, to, promo);
+  }
+  function commitUserMove(from, to, promo) {
     if (!G || G.over || G.g.turn() !== G.you) return;
+    const fenBefore = G.g.fen();
     const m = G.g.move(promo ? { from, to, promotion: promo } : { from, to });
     if (!m) { pBoard.render(); return; }
     record(m);
+    G.lastMove = m;
     moveSound(m, G.g, false);
     pBoard.arrows = []; pBoard.badge = null; pBoard.hints = [];
-    if (m.captured && VAL[m.captured] >= 3 && Math.random() < 0.6) say(chat('lost', NAME[m.captured]));
+    userEvents(m, fenBefore);
     const ply = G.moves.length - 1;
     renderGame();
     saveCur();
@@ -1087,6 +1980,7 @@
     nextTurn();
   }
   const inBookAt = (fens, i) => fens.slice(1, i + 2).every((f) => bookEntry(f));
+
   // rate move i of the current game (needs the analyses before and after it); remembers the result
   async function rateMove(i) {
     if (G.cls[i]) return G.cls[i];
@@ -1094,7 +1988,8 @@
     const [A, B] = await Promise.all([analysis(G.fens[i]), analysis(G.fens[i + 1])]);
     if (!A || !B) return null;
     // the played move scored in the same kind of search as the best move (when A's top lines don't include it)
-    const P = await scoreMove(fen0, u0, A);
+    if (G !== g0 || G.fens[i] !== fen0 || G.moves[i] !== u0) return null;   // new game or take-back meanwhile
+    const P = needsPM(fen0, u0, A, B, inBookAt(g0.fens, i)) ? await scoreMove(fen0, u0, A) : null;
     if (G !== g0 || G.fens[i] !== fen0 || G.moves[i] !== u0) return null;   // new game or take-back meanwhile
     const prev = i > 0 ? G.cls[i - 1] || null : null;
     const c = Coach.classify({ fen: G.fens[i], u: G.moves[i], A, B, P, prev, inBook: inBookAt(G.fens, i) });
@@ -1104,15 +1999,16 @@
     return c;
   }
   async function liveFeedback(i) {
-    const id = G.id;
+    const id = G.id, u0 = G.moves[i], gen = G.takebacks;
+    const stale = () => !G || G.id !== id || G.moves.length <= i || G.moves[i] !== u0 || G.takebacks !== gen;
     setCoach(null, 'Checking ' + G.sans[i] + '…', '', UI.chart);
     // book moves need no engine: label them straight away
     if (inBookAt(G.fens, i) && G.moves.length - 1 === i) { pBoard.badge = { sq: G.moves[i].slice(2, 4), cls: 'book' }; pBoard.render(); }
     // rate the opponent's move first, so "Miss" knows whether there was a mistake to punish
     if (i > 0 && !G.cls[i - 1]) await rateMove(i - 1);
-    if (!G || G.id !== id || G.moves.length <= i) return;
+    if (stale()) return;
     const c = await rateMove(i);
-    if (!G || G.id !== id || G.moves.length <= i) return;
+    if (stale()) return;
     if (!c) { setCoach(null, 'Coach unavailable', '<p class="why">The engine isn’t running, so moves can’t be rated. Reload the page to try again.</p>'); return; }
     G.live[i] = c.cls;
     const inBook = c.cls === 'book';
@@ -1122,7 +2018,13 @@
     const btns = [];
     if (bad && cfg.takebacks && !G.over) btns.push('<button class="btn sm" type="button" data-act="takeback">' + UI.undo + 'Take it back</button>');
     if (btns.length) body += '<div class="fb-btns">' + btns.join('') + '</div>';
-    setCoach(c.cls, x.title, body, null, voice(c.cls, true));
+    // spoken: the coach's reaction, plus one sentence of the reason when the move matters
+    setCoach(c.cls, x.title, body, null, voice(c.cls, true), ['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder'].includes(c.cls) && x.parts[0] ? firstSentence(x.parts[0]) : '');
+    // the bot reacts to a big swing (20+ points of win chance) or a great find
+    if (G.moves.length - 2 <= i && !G.over) {
+      if (c.loss >= 0.2) botSay([['ublunder']]);
+      else if (c.cls === 'brilliant' || c.cls === 'great') botSay([['ugreat']]);
+    }
     if (G.moves.length - 2 <= i) {
       // label on your move (it stays after the bot replies); the danger it allows as a red arrow while the position is still on the board
       pBoard.badge = { sq: G.moves[i].slice(2, 4), cls: c.cls };
@@ -1135,9 +2037,9 @@
   }
   // after the bot moves: if it slipped up, the coach tells you there is something to find
   async function oppFeedback(i) {
-    const id = G.id;
+    const id = G.id, u0 = G.moves[i], gen = G.takebacks;
     const c = await rateMove(i);
-    if (!c || !G || G.id !== id || G.over || G.moves.length - 1 !== i || G.g.turn() !== G.you) return;
+    if (!c || !G || G.id !== id || G.over || G.moves.length - 1 !== i || G.moves[i] !== u0 || G.takebacks !== gen || G.g.turn() !== G.you) return;
     const myMate = mateFor(c.B.e, G.you);
     if (!['mistake', 'blunder', 'miss'].includes(c.cls) && !(myMate && myMate <= 3)) return;
     const k = myMate && myMate <= 3 ? 'mate' : c.cls === 'mistake' ? 'mistake' : 'blunder';
@@ -1191,6 +2093,8 @@
     if (!G || G.over || !cfg.takebacks) return;
     turnToken++;
     Engine.cancel('bot');
+    cancelCoach();
+    hideWarn();
     G.thinking = false;
     pBoard.premove = null;
     let undone = 0;
@@ -1200,33 +2104,99 @@
       delete G.live[G.moves.length]; delete G.cls[G.moves.length];
       if (moverWasYou) undone++;
     }
+    G.lastMove = null; G.spot = null;
+    if (undone) G.takebacks++;
     pBoard.arrows = []; pBoard.badge = null; pBoard.hints = [];
     setCoach(null, 'Move taken back', '<p class="why">Try again. Look for checks, captures and threats first.</p>', UI.undo);
     renderGame();
+    if (G.takebacks >= 2) botSay([['takeback']]);
     saveCur();
     nextTurn();
+  }
+  // Adaptive difficulty, offered but never forced: after 2 wins in a row against a bot, the next one up;
+  // after 3 losses in a row, one about 150 points lower. Drills from a set position don't count.
+  function adapt(id, res) {
+    const runs = store.get('pawnup.play.runs', {});
+    const r = runs[id] || { w: 0, l: 0 };
+    if (res === 'win') { r.w++; r.l = 0; } else if (res === 'loss') { r.l++; r.w = 0; }
+    runs[id] = r;
+    store.set('pawnup.play.runs', runs);
+    const i = BOTS.findIndex((x) => x.id === id);
+    if (r.w >= 2 && i >= 0 && i < BOTS.length - 1) return { dir: 'up', bot: BOTS[i + 1], n: r.w };
+    if (r.l >= 3 && i > 0) {
+      const lower = BOTS.slice(0, i), want = BOTS[i].r - 150;
+      return { dir: 'down', bot: lower.reduce((a, x) => (Math.abs(x.r - want) < Math.abs(a.r - want) ? x : a), lower[0]), n: r.l };
+    }
+    return null;
+  }
+  const NTH = ['', 'once', 'twice', 'three times', 'four times', 'five times'];
+  function renderOver(sug, ua) {
+    const b = BOT[G.bot];
+    const box = $('overSuggest');
+    box.hidden = !sug;
+    if (sug) {
+      const s = sug.bot;
+      box.innerHTML = botAv(s) + '<span><b>' + (sug.dir === 'up' ? 'Ready for the next bot?' : 'Want an easier warm-up?') + '</b>' +
+        (sug.dir === 'up' ? 'You’ve beaten ' + esc(b.name) + ' ' + (NTH[sug.n] || sug.n + ' times') + ' in a row. Try ' : 'Three tough games against ' + esc(b.name) + '. Try ') +
+        esc(s.name) + ' (' + rText(s) + '), ' + esc(s.tag.toLowerCase()) + '.</span>';
+    }
+    $('newBotBtn').textContent = sug ? 'Play ' + sug.bot.name : 'New bot';
+    $('newBotBtn').dataset.bot = sug ? sug.bot.id : '';
+    $('overAcc').innerHTML = ua ? '<span class="ua-badge">Unassisted</span>' : '';
+  }
+  // Accuracy for the game-over card, from the live coach's ratings. Only when the coach rated (nearly) every move;
+  // otherwise Game Review works it out, so the engine isn't kept busy here.
+  async function overAccuracy(ua) {
+    const g0 = G, n = G.moves.length;
+    const el = $('overAcc');
+    const badge = ua ? '<span class="ua-badge">Unassisted</span>' : '';
+    const note = (t) => { if (G === g0) el.innerHTML = badge + '<p class="over-note">' + t + '</p>'; };
+    const missing = [];
+    for (let i = 0; i < n; i++) if (!G.cls[i]) missing.push(i);
+    if (n < 2 || missing.length > 4) { note('Open <b>Game Review</b> to see your accuracy and every move rated.'); return; }
+    note('Working out your accuracy…');
+    for (const i of missing) { await rateMove(i); if (G !== g0) return; }
+    const cls = [];
+    for (let i = 0; i < n; i++) { if (!G.cls[i]) { note('Open <b>Game Review</b> to see your accuracy and every move rated.'); return; } cls.push(G.cls[i]); }
+    const wps = cls.map((c) => wpW(c.A.e)).concat([wpW(cls[n - 1].B.e)]);
+    const accs = cls.map((c) => c.acc);
+    const start = G.fens[0].split(' ')[1];
+    const a = (s) => { const v = Coach.gameAccuracy(wps, accs, s, start); return v === null ? '–' : v.toFixed(1); };
+    const name = (s) => (s === G.you ? 'You' : BOT[G.bot].name);
+    el.innerHTML = badge + '<div class="acc">' + ['w', 'b'].map((s) => '<div><span class="who">' + esc(name(s)) + '</span><b class="badge-' + s + '">' + a(s) + '</b><span class="who">Accuracy</span></div>').join('') + '</div>';
   }
   function endGame(o) {
     if (!G || G.over) return;
     G.over = o;
     turnToken++;
     G.thinking = false;
+    hideWarn();
     pBoard.premove = null;
+    const b = BOT[G.bot];
     const youWon = o.winner === G.you;
-    $('overTitle').textContent = o.winner ? (youWon ? 'You won!' : BOT[G.bot].name + ' won') : 'Draw';
-    $('overReason').textContent = 'by ' + o.reason;
+    const res = o.winner ? (youWon ? 'win' : 'loss') : 'draw';
+    $('overTitle').textContent = o.winner ? (youWon ? 'You won!' : b.name + ' won') : 'Draw';
+    $('overReason').textContent = 'by ' + o.reason + (G.drill ? ' · ' + (G.drill.title || 'drill') : '');
+    $('overIco').className = 'over-res ' + res;
+    $('overIco').innerHTML = res === 'win' ? UI.ok : res === 'loss' ? UI.bad : '<b>½</b>';
     $('overCard').hidden = false;
     $('resignConfirm').hidden = true;
-    say(chat(o.winner ? (youWon ? 'loss' : 'win') : 'draw'));
-    setCoach(null, $('overTitle').textContent, '<p class="why">Open <b>Game Review</b> to see every move rated, your accuracy and the key moments.</p>', UI.chart, coach()[o.winner ? (youWon ? 'win' : 'loss') : 'draw']);
+    botSay([[o.reason === 'resignation' && !youWon ? 'resign' : res === 'win' ? 'loss' : res === 'loss' ? 'win' : 'draw']]);
+    setCoach(null, $('overTitle').textContent, '<p class="why">Open <b>Game Review</b> to see every move rated, your accuracy and the key moments.</p>', UI.chart, coach()[res === 'win' ? 'win' : res === 'loss' ? 'loss' : 'draw']);
     sound(youWon ? 'solved' : o.winner ? 'bad' : 'good');
     // keep the last few games for review
+    const ua = !G.assisted && unassisted();
     const rec = { id: G.id, date: G.date, bot: G.bot, you: G.you, moves: G.moves.slice(), winner: o.winner, reason: o.reason };
+    if (G.fen0) rec.fen0 = G.fen0;
+    if (G.drill) rec.drill = G.drill.title || 'Drill';
+    if (ua) rec.ua = true;
     const games = store.get('pawnup.games', []).filter((r) => r.id !== rec.id);
     games.unshift(rec);
     store.set('pawnup.games', games.slice(0, 12));
     store.del('pawnup.play.cur');
+    renderOver(G.fen0 ? null : adapt(G.bot, res), ua);
     renderGame();
+    overAccuracy(ua);
   }
   $('bestBtn').addEventListener('click', () => showBest(false));
   $('threatBtn').addEventListener('click', showThreats);
@@ -1239,20 +2209,28 @@
   });
   $('flipBtn').addEventListener('click', () => {
     pBoard.flip = !pBoard.flip;
+    if (G && G.warn) pBoard.set(pBoard.g, pBoard.last);
     if (G) { renderGame(); if (cfg.evalbar) analysis(G.g.fen()).then((a) => a && setEvalBar(a.e)); }
   });
   $('resignBtn').addEventListener('click', () => { if (G && !G.over) $('resignConfirm').hidden = false; });
   $('resignNo').addEventListener('click', () => { $('resignConfirm').hidden = true; });
   $('resignYes').addEventListener('click', () => { if (G && !G.over) endGame({ winner: other(G.you), reason: 'resignation' }); });
   $('reviewBtn').addEventListener('click', () => { const rec = store.get('pawnup.games', []).find((r) => G && r.id === G.id); if (rec) startReview(rec); });
-  $('rematchBtn').addEventListener('click', () => startGame());
-  $('newBotBtn').addEventListener('click', () => { G = null; showPanel('setup'); renderSetup(); });
+  // a rematch keeps the same bot (and, for a drill, the same position and side)
+  const rematchOpt = (g) => (g ? Object.assign({}, g.opt, { bot: g.bot, rematch: true }, g.fen0 ? { fen: g.fen0, you: g.you } : {}) : { rematch: true });
+  $('rematchBtn').addEventListener('click', () => startGame(null, rematchOpt(G)));
+  $('newBotBtn').addEventListener('click', () => {
+    const id = $('newBotBtn').dataset.bot;
+    if (id && BOT[id]) { cfg.bot = id; saveCfg(); startGame(null, { bot: id }); return; }
+    G = null; showPanel('setup'); renderSetup();
+  });
+
 
   // ================= GAME REVIEW =================
   let reviewToken = 0;
   const KEY = ['brilliant', 'great', 'miss', 'mistake', 'blunder'];
   function reviewMeta(rec) {
-    const g = new Chess();
+    const g = new Chess(rec.fen0 || undefined);
     const fens = [g.fen()], sans = [];
     for (const u of rec.moves) { const m = g.move(mv(u)); if (!m) break; sans.push(m.san); fens.push(g.fen()); }
     return { fens, sans };
@@ -1261,6 +2239,7 @@
     const token = ++reviewToken;
     turnToken++;
     Engine.cancel('bot');
+    hideWarn(); hideChat();
     G = null;
     showPanel('review');
     Engine.boot();
@@ -1269,17 +2248,18 @@
     // v3: full-depth searches plus the played moves' own scores (rec.pm); older saved analyses are redone
     const saved = rec.an && rec.anV === 3 && rec.an.length === fens.length && rec.pm ? rec.an : null;
     R = { rec, fens, sans, an: saved, pm: saved ? rec.pm : null, ply: 0, retry: null };
+    if (R.an && !(R.pm && R.pm.length === rec.moves.length && pmNeeded(R.an, fens, rec.moves).every((need, i) => !need || (R.pm[i] && (R.pm[i].d || 0) >= 10)))) R.pm = null;
     pBoard.flip = rec.you === 'b';
     pBoard.arrows = []; pBoard.badge = null; pBoard.hints = []; pBoard.premove = null; pBoard.clearAnno();
     pBoard.set(new Chess(fens[0]), null);
-    renderBars({ bot: BOT[rec.bot] || BOTS[0], you: rec.you, g: new Chess(fens[fens.length - 1]) });
+    renderBars({ bot: BOT[rec.bot] || BOTS[0], you: rec.you, g: new Chess(fens[fens.length - 1]), fen0: rec.fen0 });
     ['rvCoach', 'rvNav', 'rvSummary', 'rvGraphCard', 'rvMovesCard'].forEach((id) => { $(id).hidden = true; });
     $('rvProgressCard').hidden = false;
     $('pEval').hidden = false;
     setEvalBar({ cp: 0 });
-    if (!R.an) {
-      const an = [];
-      for (let i = 0; i < fens.length; i++) {
+    if (!R.an || !R.pm) {
+      const an = R.an ? R.an.slice() : [];
+      for (let i = an.length; i < fens.length; i++) {
         $('rvProgressText').textContent = i === 0 ? 'Starting Stockfish 19…' : 'Analyzing move ' + i + ' of ' + (fens.length - 1) + '…';
         const a = await analysis(fens[i], 'review');
         if (token !== reviewToken) return;
@@ -1288,12 +2268,13 @@
         $('rvBar').style.width = Math.round(((i + 1) / fens.length) * 100) + '%';
       }
       // moves the engine's top lines didn't include get their own score at the same depth
-      const pm = [];
+      const pm = [], needs = pmNeeded(an, fens, rec.moves);
       for (let i = 0; i < rec.moves.length; i++) {
-        const need = !an[i].terminal && !an[i].lines.some((l) => l.u === rec.moves[i]);
+        const need = needs[i];
         if (need) $('rvProgressText').textContent = 'Checking move ' + (i + 1) + ' of ' + rec.moves.length + '…';
         const p = need ? await scoreMove(fens[i], rec.moves[i], an[i], 'review') : null;
         if (token !== reviewToken) return;
+        if (need && !p) { $('rvProgressText').textContent = 'The engine couldn’t finish. Reload the page and try again.'; return; }
         pm.push(p ? { u: p.u, e: p.e, d: p.d } : null);
       }
       R.an = an; R.pm = pm;
@@ -1307,6 +2288,11 @@
     ['rvCoach', 'rvNav', 'rvSummary', 'rvGraphCard', 'rvMovesCard'].forEach((id) => { $(id).hidden = false; });
     renderSummary();
     goPly(0);
+  }
+  // which moves of a reviewed game need their own played-move search (same book rule as computeReview)
+  function pmNeeded(an, fens, moves) {
+    let inBook = true;
+    return moves.map((u, i) => { inBook = inBook && !!bookEntry(fens[i + 1]); return needsPM(fens[i], u, an[i], an[i + 1], inBook); });
   }
   // opening / middlegame / endgame for each position
   function phaseOf(fen, ply, book) {
@@ -1527,27 +2513,32 @@
   $('rvKPrev').addEventListener('click', () => nextKey(-1));
   $('rvKNext').addEventListener('click', () => nextKey(1));
   $('rvNewBtn').addEventListener('click', () => { reviewToken++; Engine.cancel('review'); R = null; showPanel('setup'); renderSetup(); });
-  $('rvRematchBtn').addEventListener('click', () => { reviewToken++; Engine.cancel('review'); if (R) { cfg.bot = R.rec.bot; saveCfg(); } startGame(); });
+  $('rvRematchBtn').addEventListener('click', () => { reviewToken++; Engine.cancel('review'); const rec = R && R.rec;
+    if (rec && !rec.fen0) { cfg.bot = rec.bot; saveCfg(); }
+    startGame(null, rec ? Object.assign({ bot: rec.bot, rematch: true }, rec.fen0 ? { fen: rec.fen0, you: rec.you, title: rec.drill } : {}) : {});
+  });
 
   let pendingResume = false;
   enter.play = () => {
     Engine.boot();
     if (mode === 'setup') renderSetup();
-    else if (mode === 'game' && G) { renderGame(); if (pendingResume) { pendingResume = false; nextTurn(); } }
+    else if (mode === 'game' && G) { renderGame(); if (pendingResume) { pendingResume = false; showChat('Welcome back! Let’s keep going.'); nextTurn(); } }
   };
 
   // resume an unfinished game after a reload
   (function resume() {
     const cur = store.get('pawnup.play.cur', null);
     if (!cur || !BOT[cur.bot]) return;
-    const g = new Chess();
+    let g;
+    try { g = new Chess(cur.fen0 || undefined); } catch (e) { return; }
     const fens = [g.fen()], sans = [];
     for (const u of cur.moves) { const m = g.move(mv(u)); if (!m) return; sans.push(m.san); fens.push(g.fen()); }
-    G = { id: cur.id, date: cur.date, bot: cur.bot, you: cur.you, g, fens, moves: cur.moves.slice(), sans, over: null, live: cur.live || {}, cls: {}, hints: cur.hints || 0, hintStep: 0 };
+    G = Object.assign(newGameRecord(cur.you, null, { fen: cur.fen0 || undefined, bot: cur.bot, title: cur.drill && cur.drill.title, goal: cur.drill && cur.drill.goal }),
+      { id: cur.id, date: cur.date, g, fens, moves: cur.moves.slice(), sans, live: cur.v === 2 ? cur.live || {} : {}, hints: cur.hints || 0, assisted: cur.assisted !== false, warned: cur.warned || 0, takebacks: cur.takebacks || 0 });
     showPanel('game');
     pBoard.flip = G.you === 'b';
     $('overCard').hidden = true;
-    say('Welcome back! Let’s keep going.');
+    renderBotCard();
     setCoach(null, 'Game resumed', '<p class="why">Your unfinished game is back where you left it.</p>');
     pendingResume = true;
   })();
@@ -1725,8 +2716,24 @@
     }
   });
 
-  // shared with other modules (learn.js): the engine, the bot roster and view switching
-  Object.assign(window.PU, { Engine, BOTS, showView });
+  // PU.playFrom({ fen, botId | botRating, you: 'w'|'b', title, goal }): a bot game from a set position (Learn's drills).
+  // Switches to the Play tab; the bot is the one named, else the one nearest botRating, else the one picked in Play.
+  function playFrom(o) {
+    o = o || {};
+    let fen = null;
+    if (o.fen) { const v = new Chess().validate_fen(o.fen); if (!v || !v.valid) throw new Error('playFrom: bad FEN'); fen = o.fen; }
+    const bot = (o.botId && BOT[o.botId]) || (o.botRating ? botNear(+o.botRating) : BOT[cfg.bot]);
+    const you = o.you === 'w' || o.you === 'b' ? o.you : fen ? fen.split(' ')[1] : cfg.color === 'b' ? 'b' : 'w';
+    pendingResume = false;
+    reviewToken++; Engine.cancel('review');
+    showView('play');
+    startGame(null, { fen, bot: bot.id, you, title: o.title || '', goal: o.goal || '' });
+  }
+
+  // shared with other modules (learn.js): the engine, the bot roster, view switching, bot games from a position
+  Object.assign(window.PU, { Engine, BOTS, showView, playFrom });
+  // for src/tools/play-smoke.js only
+  window.PU.play = { _t: { get G() { return G; }, get R() { return R; }, get mode() { return mode; }, cfg, userMove, takeback, startGame, Brain, Voice, speechText } };
 
   // first view: the link's #section, else where you were last time
   const startView = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : store.get('pawnup.view', 'puzzles');
