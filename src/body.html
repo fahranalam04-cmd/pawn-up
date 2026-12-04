@@ -19,12 +19,24 @@
     </button>
   </header>
 
-  <main class="app" id="view-puzzles" data-view="puzzles">
+  <main class="app" id="view-puzzles" data-view="puzzles" data-dm="full" data-mode="rated">
     <section class="board-col" aria-label="Puzzle board">
+      <div class="pz-modes" id="pzModes" role="group" aria-label="Puzzle mode">
+        <button type="button" data-mode="rated" aria-pressed="true" title="Rated puzzles picked for you. Your rating moves.">Rated</button>
+        <button type="button" data-mode="practice" aria-pressed="false" title="Pick themes to practise. Unrated.">Practice</button>
+        <button type="button" data-mode="review" aria-pressed="false" title="Puzzles you missed, spaced out over days">Review<span class="pz-badge" id="dueBadge" hidden>0</span></button>
+        <button type="button" data-mode="rush" aria-pressed="false" title="3 minutes, 3 strikes. Unrated.">Rush</button>
+        <button type="button" data-mode="daily" aria-pressed="false" title="One puzzle a day, the same for everyone">Daily</button>
+      </div>
       <div class="player-bar">
         <span class="avatar"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8.2" r="4.6"/><path d="M2.5 24c.4-6 4.3-9.4 9.5-9.4s9.1 3.4 9.5 9.4z"/></svg></span>
         <span class="pname">Opponent</span>
         <span class="side-dot" id="oppDot" title="Opponent's colour"></span>
+        <span class="rush-hud" id="rushHud" hidden>
+          <span class="rush-clock" id="rushClock">3:00</span>
+          <span class="rush-score"><b id="rushScore">0</b> solved</span>
+          <span class="rush-strikes" id="rushStrikes" aria-label="Strikes"><i></i><i></i><i></i></span>
+        </span>
       </div>
       <div class="board-frame">
         <div class="board" id="board" role="grid" aria-label="Chess board"></div>
@@ -37,21 +49,74 @@
     </section>
 
     <aside class="panel">
+      <div class="card prog-card" id="progCard">
+        <div class="prog-top">
+          <div class="lvl prog-full" id="lvlWrap" title="Level and XP. XP never goes down.">
+            <b id="lvlNum">Lv 1</b>
+            <span class="lvl-bar"><i id="lvlFill"></i></span>
+            <span class="lvl-xp" id="lvlXp">0 / 125 XP</span>
+          </div>
+          <div class="prog-min-line" id="progMin"></div>
+          <div class="dm-switch" id="dmSwitch" role="group" aria-label="Progress display">
+            <button type="button" data-dm="full" aria-pressed="true" title="Show levels, goals and themes">Full</button>
+            <button type="button" data-dm="minimal" aria-pressed="false" title="Just the essentials">Minimal</button>
+            <button type="button" data-dm="zen" aria-pressed="false" title="No progress UI; puzzles flow one after another">Zen</button>
+          </div>
+        </div>
+        <div class="prog-row prog-full">
+          <button class="goal" id="goalBtn" type="button" title="Daily goal (click to change)">
+            <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-bg" cx="18" cy="18" r="15"/><circle class="ring-fg" id="goalRing" cx="18" cy="18" r="15" pathLength="100" stroke-dasharray="0 100"/></svg>
+            <span class="goal-txt"><b id="goalNum">0/5</b><small>today</small></span>
+          </button>
+          <div class="streak" title="Days in a row you reached your goal. A streak freeze covers a missed day (earn one every 7 days).">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 3.5 5 5.6 5 10.2A5 5 0 0 1 12 17a5 5 0 0 1-5-4.8c0-2 1-3.4 2.2-4.4.1 1.6.9 2.6 1.8 3 0-3.4 0-6.3 1-8.8z"/><path d="M7 19.5h10" stroke-width="2" stroke-linecap="round"/></svg>
+            <span><b id="streakDays">0</b><small id="streakSub">day streak</small></span>
+          </div>
+          <div class="spark" title="Your puzzle rating over your last rated puzzles">
+            <svg viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true"><polyline id="sparkLine" points=""/></svg>
+            <small id="sparkTxt">Rating</small>
+          </div>
+        </div>
+      </div>
+
       <div class="card turn-card">
         <div class="turn-bar">
           <div class="turn-chip w" id="turnChip"></div>
           <div class="turn-text">
             <strong id="turnText">White to move</strong>
-            <span id="goalText">Find checkmate in 1 move.</span>
+            <span id="goalText">Find the best move.</span>
           </div>
           <div class="pz-nav">
             <button class="nav-btn" id="prevBtn" type="button" aria-label="Previous puzzle" title="Previous puzzle (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
-            <div class="pz-num" id="pzNum">Puzzle 1 · 300</div>
+            <div class="pz-num" id="pzNum">Puzzle</div>
             <button class="nav-btn" id="fwdBtn" type="button" aria-label="Next puzzle" title="Next puzzle (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
           </div>
         </div>
       </div>
-      <div class="card">
+
+      <div class="card mode-card" id="modeCard" hidden>
+        <div class="mode-practice" id="practiceBox" hidden>
+          <div class="label">Practice themes <span class="mode-note">unrated · pick one or more</span></div>
+          <div class="theme-chips" id="themeChips"></div>
+          <div class="theme-blurbs" id="themeBlurbs"></div>
+          <div class="set-line" id="setLine"></div>
+        </div>
+        <div class="mode-review" id="reviewBox" hidden>
+          <div class="label">Review <span class="mode-note">puzzles you missed, spaced out</span></div>
+          <p class="mode-p" id="reviewInfo"></p>
+        </div>
+        <div class="mode-rush" id="rushBox" hidden>
+          <div class="label">Puzzle Rush <span class="mode-note">3 minutes · 3 strikes · unrated</span></div>
+          <p class="mode-p" id="rushInfo"></p>
+          <button class="btn primary" id="rushStart" type="button">Start rush</button>
+        </div>
+        <div class="mode-daily" id="dailyBox" hidden>
+          <div class="label">Daily puzzle <span class="mode-note">the same for everyone today</span></div>
+          <p class="mode-p" id="dailyInfo"></p>
+        </div>
+      </div>
+
+      <div class="card rating-card">
         <div class="rating">
           <div>
             <div class="label">Puzzle rating</div>
@@ -91,11 +156,13 @@
         <button class="btn primary" id="nextBtn" type="button" hidden>Next puzzle</button>
       </div>
 
-      <div class="card">
-        <label class="label" for="themeSel">Practise a theme</label>
-        <div class="select-wrap">
-          <select id="themeSel"><option value="all">Mixed (recommended)</option></select>
+      <div class="card mastery-card" id="masteryCard">
+        <div class="mastery-head">
+          <div class="label">Your themes</div>
+          <button class="btn sm" id="weakBtn" type="button">Practice weakest</button>
         </div>
+        <div class="mastery-grid" id="masteryGrid"></div>
+        <p class="mastery-next" id="masteryNext"></p>
       </div>
 
       <div class="card">
@@ -134,8 +201,8 @@
           <li>Each puzzle starts with <b>your opponent&rsquo;s move</b>. Then find the best reply.</li>
           <li><b>Drag or tap</b> a piece, then tap where it should go.</li>
           <li><b>Right-click</b> a square to highlight it, or right-click and drag to draw an arrow. Hold Shift, Alt or Ctrl for other colours. Left-click clears them.</li>
-          <li>Solve it first try and your rating goes up. A wrong move costs a few points, then you can keep trying.</li>
-          <li>Using a <b>Hint</b> keeps your rating the same. <b>Solution</b> counts as a miss.</li>
+          <li><b>Rated</b>: solve it first try and your rating goes up. A wrong move costs a few points, then you can keep trying. <b>Practice</b>, <b>Review</b>, <b>Rush</b> and <b>Daily</b> never change your rating.</li>
+          <li>Using a <b>Hint</b> keeps your rating the same. <b>Solution</b> counts as a miss. Missed puzzles come back in <b>Review</b> a few days later.</li>
           <li>Before every move, look for <b>checks, captures and threats</b>.</li>
         </ol>
       </div>

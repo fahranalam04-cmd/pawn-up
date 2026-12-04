@@ -1,1 +1,49 @@
-/* puzzles.css */
+/* puzzles.css: the Puzzles tab's mode bar, Rush clock, mode panel and theme chips (tokens from style.css) */
+/* the mode bar sits above the board, so the board gives up its height */
+#view-puzzles { --bsz: max(320px, calc(100vh - 240px)); }
+#view-puzzles .pz-modes {
+  width: min(100%, var(--bsz)); display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+}
+#view-puzzles .pz-modes button {
+  border: 0; background: transparent; color: var(--muted); font-weight: 700; font-size: 14px; padding: 7px 4px;
+  border-radius: 9px; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s;
+}
+#view-puzzles .pz-modes button:hover { color: var(--fg); background: var(--panel-2); }
+#view-puzzles .pz-modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); box-shadow: 0 2px 0 var(--accent-shadow); }
+#view-puzzles .pz-badge {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 5px; padding: 0 5px; border-radius: 999px;
+  background: var(--bad); color: #fff; font-size: 11px; line-height: 1; vertical-align: 1px;
+}
+@media (max-width: 440px) { #view-puzzles .pz-modes button { font-size: 12px; padding: 7px 2px; } #view-puzzles .pz-badge { margin-left: 3px; min-width: 16px; height: 16px; } }
+
+#view-puzzles .rush-hud { margin-left: auto; display: flex; align-items: center; gap: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#view-puzzles .rush-clock { font-family: var(--f-display); font-size: 22px; line-height: 1; }
+#view-puzzles .rush-clock.low { color: var(--bad); }
+#view-puzzles .rush-score { font-size: 14px; color: var(--muted); }
+#view-puzzles .rush-score b { color: var(--fg); font-size: 18px; }
+#view-puzzles .rush-strikes { display: flex; gap: 4px; }
+#view-puzzles .rush-strikes i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); }
+#view-puzzles .rush-strikes i.on { background: var(--bad); border-color: var(--bad); }
+
+#view-puzzles .mode-card .label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+#view-puzzles .mode-note { text-transform: none; letter-spacing: 0; font-weight: 400; }
+#view-puzzles .theme-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+#view-puzzles .tchip {
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--fg); border-radius: 999px; padding: 4px 10px;
+  font-size: 13px; font-weight: 700; cursor: pointer;
+}
+#view-puzzles .tchip:hover { border-color: var(--muted); }
+#view-puzzles .tchip small { color: var(--muted); font-weight: 400; }
+#view-puzzles .tchip[aria-pressed="true"] { background: var(--good-bg); border-color: var(--accent); }
+#view-puzzles .theme-blurbs p, #view-puzzles .mode-p { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+#view-puzzles .theme-blurbs b { color: var(--fg); }
+#view-puzzles .set-line { margin-top: 8px; font-size: 13px; color: var(--muted); }
+#view-puzzles .mode-rush .btn { margin-top: 12px; width: 100%; }
+#view-puzzles .fb-body .set-done { margin-top: 8px; font-weight: 700; color: var(--good); }
+
+/* Minimal and Zen hide progression; Zen also hides the rating card */
+#view-puzzles[data-dm="zen"] .rating-card,
+#view-puzzles[data-dm="zen"] .mastery-card,
+#view-puzzles[data-dm="minimal"] .mastery-card,
+#view-puzzles[data-noprog] .mastery-card { display: none; }

@@ -1,4 +1,12 @@
-(function () {
+// Pure puzzle logic, no DOM: tactic types and teaching blurbs, dataset decoding, the variety picker
+// (deficit-weighted sampling with cooldowns), Leitner review, the daily pick and query().
+// Node can require() this file (src/tools/puzzle-test.js and make-puzzles.js do); in the page it sets PU.pz.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else { root.PU = root.PU || {}; root.PU.pz = api; }
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
   // Tactic types, most specific first. A puzzle's type is the first one its Lichess themes match.
   const CATS = [
     ['mate1', 'Mate in 1', ['mateIn1'], 'Check every check. In a mate in one, one of your checks leaves the king with no escape square, no block and no capture.'],
@@ -57,4 +65,285 @@
     queenRookEndgame: 'Queen & rook endgame', castling: 'Castling', enPassant: 'En passant'
   };
   for (const k in PATTERNS) NAMES[k] = PATTERNS[k].split(':')[0];
+  // Lichess themes that name a tactic or mate pattern (used for theme mastery; phase and length tags are not tactics)
+  const TACTIC = new Set([].concat(...CATS.filter(([k]) => k !== 'endgame').map((c) => c[2]), Object.keys(PATTERNS),
+    ['kingsideAttack', 'queensideAttack', 'exposedKing', 'attackingF2F7']));
+  const tacticsOf = (themes) => themes.filter((t) => TACTIC.has(t));
+  // a theme name from outside (Learn, saved filters) may be a Lichess theme or one of our type keys; both work
+  const chipOf = (t) => (CAT[t] ? t : PATTERNS[t] ? t : ((CATS.find((c) => c[2].includes(t)) || [t])[0]));
+  const labelOf = (t) => (CAT[t] ? CAT[t].label : NAMES[t] || t);
+  const tipOf = (t) => (CAT[t] ? CAT[t].tip : PATTERNS[t] ? PATTERNS[t] : CAT[chipOf(t)] ? CAT[chipOf(t)].tip : '');
+  function matches(p, t) {
+    if (p.themes.includes(t)) return true;
+    const c = CAT[t];
+    if (!c) return false;
+    return c.themes.length ? c.themes.some((x) => p.themes.includes(x)) : p.cat === t;
+  }
+  const matchesAny = (p, list) => list.some((t) => matches(p, t));
 
+  // ---------- dataset ----------
+  // v3 (make-puzzles.js): { v:3, t:[theme names], p:[[id, fen, uciMoves, rating, themeCodes, gameId]] }; each character of
+  // themeCodes indexes ALPHA, and ALPHA[i] is theme t[i]. Older builds shipped [id, fen, moves, rating, 'themes', 'game/colour#ply'].
+  const ALPHA = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!#$%&()*+,-./:;<=>?@[]^_`{|}~';
+  const lenOf = (themes, moves) => (['oneMove', 'short', 'long', 'veryLong'].find((t) => themes.includes(t)) ||
+    ['', 'oneMove', 'short', 'long'][moves.length >> 1] || 'veryLong');
+  const phaseOf = (themes) => (themes.includes('opening') ? 'opening' : themes.includes('endgame') ? (themes.includes('pawnEndgame') ? 'pawn' : 'endgame') : 'middlegame');
+  function make(id, fen, moves, rating, themes, game, i) {
+    const mv = moves.split(' ');
+    return {
+      id, fen, moves: mv, rating, themes, game, n: i + 1, cat: catOf(themes), phase: phaseOf(themes), len: lenOf(themes, mv),
+      side: fen.split(' ')[1] === 'w' ? 'b' : 'w'   // the first move is your opponent's; you play the other side
+    };
+  }
+  function decode(data) {
+    if (Array.isArray(data)) return data.map(([id, fen, moves, rating, themes, game], i) => make(id, fen, moves, rating, themes ? themes.split(' ') : [], game, i));
+    const T = data.t;
+    return data.p.map(([id, fen, moves, rating, codes, game], i) => make(id, fen, moves, rating, [...codes].map((c) => T[ALPHA.indexOf(c)]), game, i));
+  }
+  // https://lichess.org/<game>/<colour>#<ply>: the colour and ply follow from the FEN, so v3 stores only the 8-letter game id
+  function gameUrl(p) {
+    if (!p.game) return '';
+    if (p.game.includes('/')) return 'https://lichess.org/' + p.game;
+    const f = p.fen.split(' ');
+    return 'https://lichess.org/' + p.game + '/' + (f[1] === 'w' ? 'white' : 'black') + '#' + (2 * (+f[5] - 1) + (f[1] === 'b' ? 1 : 0) + 1);
+  }
+  // the piece type on a square of a FEN (lower case), e.g. pieceAt(fen, 'e4') -> 'n'
+  function pieceAt(fen, sq) {
+    const row = fen.split(' ')[0].split('/')[8 - +sq[1]];
+    let f = 0;
+    const want = sq.charCodeAt(0) - 97;
+    for (const ch of row) {
+      if (ch >= '1' && ch <= '8') { f += +ch; continue; }
+      if (f === want) return ch.toLowerCase();
+      f++;
+    }
+    return '';
+  }
+  // which piece makes your first move (the opponent's setup move never moves one of yours)
+  const pieceOf = (p) => (p.piece !== undefined ? p.piece : (p.piece = p.moves[1] ? pieceAt(p.fen, p.moves[1].slice(0, 2)) : ''));
+
+  // ---------- the variety picker (research/puzzles.md section 2) ----------
+  // Soft targets per 100 served puzzles. Phase: opening 20, middlegame 50, endgame 30 of which pawn endgames at most 5.
+  const PHASE_T = { opening: 0.2, middlegame: 0.5, endgame: 0.25, pawn: 0.05 };
+  const LEN_T = { oneMove: 0.25, short: 0.55, long: 0.2, veryLong: 0 };
+  // motif shares: mates 25, hanging 20, fork 15, pin 10, skewer 5, discovered 5, remove-defender/trapped/deflection 10, advanced 5, wildcards 5
+  const CAT_T = {
+    mate1: 0.11, mate2: 0.1, mate3: 0.04, doubleCheck: 0.01, discovered: 0.04, fork: 0.15, pin: 0.1, skewer: 0.05, xray: 0.01, trapped: 0.035,
+    removeDefender: 0.03, deflection: 0.035, attraction: 0.015, interference: 0.01, intermezzo: 0.01, quiet: 0.015, promotion: 0.025, defence: 0.01,
+    zugzwang: 0, hanging: 0.17, sacrifice: 0.01, endgame: 0.015, other: 0.03
+  };
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  // named tactics a beginner sees too few of at the bottom of the scale (see the variety stretch in pick)
+  const STRETCH = new Set(['fork', 'pin', 'skewer', 'hanging', 'discovered', 'doubleCheck', 'trapped', 'removeDefender', 'deflection', 'attraction', 'xray']);
+  // deficit factor: under-served categories rise, over-served ones sink (target share / recent share, clamped to 0.3-3)
+  // Categories in `caps` are ceilings, not targets: they can sink but are never boosted (pawn endgames).
+  function deficit(recent, key, targets, caps) {
+    const n = recent.length, cnt = {};
+    for (const p of recent) cnt[p[key]] = (cnt[p[key]] || 0) + 1;
+    return (v) => {
+      const t = targets[v] || 0;
+      if (!t) return 0.3;
+      const actual = ((cnt[v] || 0) + 2 * t) / (n + 2);
+      return clamp(t / actual, 0.3, caps && caps.includes(v) ? 1 : 3);
+    };
+  }
+  const runOf = (recent, f) => {
+    if (recent.length < 3) return null;
+    const last = recent.slice(-3).map(f);
+    return last.every((x) => x === last[0]) ? last[0] : null;
+  };
+  // A seeded generator, so Node tests are repeatable; the page passes Math.random.
+  function rng32(seed) {
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  function windowsFor(R, missRun) {
+    const W = [[R - 150, R + 100], [R - 250, R + 150], [R - 400, R + 250], [-1e9, 1e9]];
+    // three misses in a row: serve something easy (about R-300) to rebuild confidence
+    return missRun >= 3 ? [[R - 450, R - 200], [R - 600, R - 100]].concat(W) : W;
+  }
+  /**
+   * pick(opts) -> puzzle or null. Pure apart from opts.rng.
+   * opts: pool (puzzles), rating, seen(id)->bool, avoid (Set of ids), recent (last served puzzles, oldest first),
+   *       weak (Set of type keys or Lichess themes to boost x1.5), missRun, rng, windows ([[lo,hi],...]),
+   *       mix: { phase, cat, len } (true = deficit-weight that dimension), cooldown (false = no hard cooldowns), minPool (20)
+   */
+  function pick(o) {
+    const R = o.rating, rng = o.rng || Math.random, avoid = o.avoid || new Set(), seen = o.seen || (() => false);
+    const recent = (o.recent || []).filter(Boolean).slice(-30);
+    const minPool = o.minPool || 20;
+    const wins = o.windows || windowsFor(R, o.missRun || 0);
+    const mix = o.mix || { phase: true, cat: true, len: true };
+    const weak = o.weak || new Set();
+    let cands = null;
+    // first unseen puzzles; if there are none anywhere, seen ones are allowed back
+    for (const allowSeen of [false, true]) {
+      let best = [];
+      for (const [lo, hi] of wins) {
+        const c = o.pool.filter((p) => p.rating >= lo && p.rating <= hi && !avoid.has(p.id) && (allowSeen || !seen(p.id)));
+        if (c.length >= minPool) { best = c; break; }
+        if (c.length > best.length) best = c;
+      }
+      if (best.length) { cands = best; break; }
+    }
+    if (!cands) return null;
+    // Variety stretch: Lichess has almost nothing but mates under ~550. When under a third of the window is named tactics
+    // (forks, pins, hanging pieces...), those from up to 150 points above the window may join, weighted down fast
+    // (x0.3 at +100) and capped at a quarter of the draw, so the success rate stays high.
+    const hi = wins[0][1], stretch = {};
+    if (o.stretch !== false && !(o.missRun >= 3) && !o.windows && cands.filter((p) => STRETCH.has(p.cat)).length < cands.length / 3) {
+      const ids = new Set(cands.map((p) => p.id));
+      cands = cands.slice();
+      for (const p of o.pool) {
+        if (p.rating > hi && p.rating <= hi + 150 && STRETCH.has(p.cat) && p.phase !== 'pawn' && !ids.has(p.id) && !avoid.has(p.id) && !seen(p.id)) {
+          const x = (p.rating - hi) / 90;
+          stretch[p.id] = Math.exp(-x * x);
+          cands.push(p);
+        }
+      }
+    }
+    // hard cooldowns, dropped in order (piece run, side run, motif) while the pool is under minPool; the phase run goes last
+    if (o.cooldown !== false && recent.length) {
+      const lastCats = recent.slice(-3).map((p) => p.cat);
+      const phaseRun = runOf(recent, (p) => p.phase), sideRun = runOf(recent, (p) => p.side), pieceRun = runOf(recent, pieceOf);
+      const rules = [
+        (p) => phaseRun === null || p.phase !== phaseRun,
+        (p) => !lastCats.includes(p.cat),
+        (p) => sideRun === null || p.side !== sideRun,
+        (p) => pieceRun === null || pieceOf(p) !== pieceRun
+      ];
+      for (let k = rules.length; k > 0; k--) {
+        const active = rules.slice(0, k);
+        const c = cands.filter((p) => active.every((f) => f(p)));
+        if (c.length >= Math.min(minPool, cands.length) || k === 1) { if (c.length) cands = c; break; }
+      }
+    }
+    const len = R >= 800 ? Object.assign({}, LEN_T, { veryLong: 0.05, short: 0.5 }) : LEN_T;
+    const fP = mix.phase ? deficit(recent, 'phase', PHASE_T, ['pawn']) : () => 1;
+    const fC = mix.cat ? deficit(recent, 'cat', CAT_T) : () => 1;
+    const fL = mix.len ? deficit(recent, 'len', len) : () => 1;
+    const centre = R - 25;
+    let total = 0, extra = 0;
+    const w = cands.map((p) => {
+      const d = (p.rating - centre) / 90;
+      let x = fP(p.phase) * fC(p.cat) * fL(p.len) * (stretch[p.id] || (0.55 + 0.45 * Math.exp(-d * d / 2)));
+      // pawn endgames are a ceiling (5%); the phase-run cooldown would otherwise push them up whenever middlegames run
+      if (p.phase === 'pawn' && mix.phase) x *= 0.55;
+      if (weak.size && (weak.has(p.cat) || p.themes.some((t) => weak.has(t)))) x *= 1.5;
+      if (stretch[p.id]) extra += x; else total += x;
+      return x;
+    });
+    if (extra > total / 3) {   // stretch puzzles: at most a quarter of the weight
+      const f = total / 3 / extra;
+      cands.forEach((p, i) => { if (stretch[p.id]) w[i] *= f; });
+      extra = total / 3;
+    }
+    total += extra;
+    let r = rng() * total;
+    for (let i = 0; i < cands.length; i++) { r -= w[i]; if (r <= 0) return cands[i]; }
+    return cands[cands.length - 1];
+  }
+  // Themed practice: interleave the chosen themes (the least-served of them recently goes next), unrated, wider window.
+  function pickPractice(o) {
+    const themes = o.themes || [];
+    const recent = (o.recent || []).filter(Boolean).slice(-12);
+    const rng = o.rng || Math.random;
+    const R = o.rating;
+    const order = themes.map((t) => [t, recent.filter((p) => matches(p, t)).length + rng() * 0.5]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+    const windows = [[R - 250, R + 200], [R - 400, R + 300]];
+    const avoid = o.avoid || new Set(), seen = o.seen || (() => false);
+    // a thin theme: rather than anything up to 2000, take the 40 closest to your rating
+    const nearest = (pool) => {
+      const c = pool.filter((p) => !avoid.has(p.id)), u = c.filter((p) => !seen(p.id));
+      return (u.length ? u : c).sort((a, b) => Math.abs(a.rating - R) - Math.abs(b.rating - R)).slice(0, 40);
+    };
+    for (const t of order.length ? order : [null]) {
+      const pool = t ? o.pool.filter((p) => matches(p, t)) : o.pool;
+      const opts = Object.assign({}, o, { pool, windows, recent, mix: { phase: true, cat: false, len: true }, minPool: 8, weak: null });
+      const inWin = pool.filter((p) => p.rating >= R - 400 && p.rating <= R + 300 && !avoid.has(p.id)).length;
+      const p = inWin >= 8 ? pick(opts) : pick(Object.assign(opts, { pool: nearest(pool), windows: [[-1e9, 1e9]], minPool: 1 }));
+      if (p) return p;
+    }
+    return null;
+  }
+  // Rush: start well below your rating and climb 30 points a puzzle.
+  const rushTarget = (R, k) => Math.min(2000, Math.max(300, R - 350) + 30 * k);
+  function pickRush(o) {
+    const t = rushTarget(o.rating, o.k || 0);
+    return pick(Object.assign({}, o, { windows: [[t - 60, t + 60], [t - 150, t + 150], [-1e9, 1e9]], mix: { phase: true, cat: true, len: false }, minPool: 10 }));
+  }
+
+  // ---------- daily puzzle: the same for everyone on a given date ----------
+  function fnv1a(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h >>> 0; }
+  let dailyPool = null;
+  function daily(pool, dateKey) {
+    if (!dailyPool || dailyPool.src !== pool) {
+      const list = pool.filter((p) => p.rating >= 600 && p.rating <= 1300 && p.phase !== 'pawn' && !['other', 'endgame', 'zugzwang', 'defence'].includes(p.cat))
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      dailyPool = { src: pool, list };
+    }
+    const L = dailyPool.list;
+    return L.length ? L[fnv1a('pawnup-daily:' + dateKey) % L.length] : null;
+  }
+
+  // ---------- dates (local calendar days) ----------
+  const pad = (n) => (n < 10 ? '0' : '') + n;
+  const dayKey = (d) => { d = d || new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+  const dayNum = (key) => { const [y, m, d] = key.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); };
+  const keyOfNum = (n) => { const d = new Date(n * 864e5); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); };
+
+  // ---------- Leitner review of misses ----------
+  // queue: { id: [box, dueDay] }. A miss goes to box 0 (due now). Solving it cleanly moves it up a box:
+  // box 1 = in 1 day, 2 = 3 days, 3 = 7 days, 4 = 21 days, then it retires. Any miss on review sends it back to box 0.
+  const BOX_DAYS = [0, 1, 3, 7, 21];
+  const REVIEW_CAP = 15;
+  function reviewMiss(q, id, today) { q[id] = [0, today]; return q; }
+  function reviewResult(q, id, clean, today) {
+    const e = q[id];
+    if (!e) return q;
+    if (!clean) { q[id] = [0, today]; return q; }
+    const box = e[0] + 1;
+    if (box >= BOX_DAYS.length) delete q[id];
+    else q[id] = [box, today + BOX_DAYS[box]];
+    return q;
+  }
+  // ids due today or earlier, oldest first; `known` filters out ids the current puzzle set no longer has
+  function dueList(q, today, known) {
+    return Object.keys(q).filter((id) => q[id][1] <= today && (!known || known(id))).sort((a, b) => q[a][1] - q[b][1] || q[a][0] - q[b][0]);
+  }
+  // next review: the first due one that wasn't among the last 4 reviewed, if there is one
+  function reviewPick(q, today, recentIds, known) {
+    const due = dueList(q, today, known);
+    const recent = new Set((recentIds || []).slice(-4));
+    return due.find((id) => !recent.has(id)) || due[0] || null;
+  }
+  // old saves had a plain list of missed puzzles: spread them over the coming days, 15 a day, newest first
+  function reviewImport(q, ids, today) {
+    ids.slice().reverse().forEach((id, i) => { if (!q[id]) q[id] = [0, today + Math.floor(i / REVIEW_CAP)]; });
+    return q;
+  }
+
+  // ---------- query (for Learn and others) ----------
+  function query(pool, o, seen) {
+    o = o || {};
+    const themes = (o.themes || []).filter(Boolean);
+    let list = pool.filter((p) => (!themes.length || matchesAny(p, themes)) &&
+      (o.minRating == null || p.rating >= o.minRating) && (o.maxRating == null || p.rating <= o.maxRating) &&
+      (!o.phase || p.phase === o.phase || (o.phase === 'endgame' && p.phase === 'pawn')) && (!o.excludeSeen || !seen || !seen(p.id)));
+    if (o.limit && list.length > o.limit) {
+      const rng = o.rng || Math.random;
+      list = list.slice();
+      for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+      list = list.slice(0, o.limit).sort((a, b) => a.rating - b.rating);
+    }
+    return list.map((p) => ({ id: p.id, fen: p.fen, moves: p.moves.slice(), rating: p.rating, themes: p.themes.slice(), phase: p.phase, cat: p.cat }));
+  }
+
+  return {
+    CATS, CAT, catOf, PATTERNS, NAMES, TACTIC, tacticsOf, chipOf, labelOf, tipOf, matches, matchesAny,
+    ALPHA, decode, gameUrl, pieceAt, pieceOf, phaseOf, lenOf,
+    PHASE_T, LEN_T, CAT_T, pick, pickPractice, pickRush, rushTarget, windowsFor, rng32,
+    fnv1a, daily, dayKey, dayNum, keyOfNum,
+    BOX_DAYS, REVIEW_CAP, reviewMiss, reviewResult, dueList, reviewPick, reviewImport, query
+  };
+});

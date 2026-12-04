@@ -1,11 +1,16 @@
 
+// The Puzzles tab: board, modes (Rated, Practice, Review, Rush, Daily), saved progress and the progression panel.
+// Pure logic lives in puzzle.head.js (PU.pz); XP, goals and mastery in progress.js (PU.progress).
+(function () {
+  'use strict';
+  const PU = window.PU;
+  const pz = PU.pz;
+  const { CATS, CAT, PATTERNS, NAMES } = pz;
+
   // Real puzzles from the Lichess puzzle database (CC0), each played and rated by hundreds to thousands of people.
-  // Entry: [id, position before the opponent's move, moves in UCI (the first is the opponent's), rating, themes, game]
-  const PUZZLES = /*PUZZLES*/.map(([id, fen, moves, rating, themes, game], i) => {
-    const t = themes ? themes.split(' ') : [];
-    return { id, fen, moves: moves.split(' '), rating, themes: t, game, n: i + 1, cat: catOf(t) };
-  });
+  const PUZZLES = pz.decode(/*PUZZLES*/);
   const BY_ID = Object.fromEntries(PUZZLES.map((p) => [p.id, p]));
+  const known = (id) => Object.prototype.hasOwnProperty.call(BY_ID, id);
   const MIN_R = PUZZLES.reduce((m, p) => Math.min(m, p.rating), 9999), MAX_R = PUZZLES.reduce((m, p) => Math.max(m, p.rating), 0);
 
   const ICON = {
@@ -16,15 +21,21 @@
     bulb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>'
   };
   const $ = (id) => document.getElementById(id);
-  const PU = window.PU;
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const VIEW = $('view-puzzles');
   const sfx = PU.sfx;
   const uci = (m) => m.from + m.to + (m.promotion || '');
   const parseUci = (u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
   const PIECE = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
+  const MODES = ['rated', 'practice', 'review', 'rush', 'daily'];
   function goalOf(p) {
     const m = p.themes.find((t) => /^mateIn\d$/.test(t));
     if (m) { const n = +m.slice(6); return 'Find checkmate in ' + n + (n === 1 ? ' move.' : n === 5 ? '+ moves.' : ' moves.'); }
     if (p.cat === 'defence') return 'Find the move that saves your position.';
+    return plainGoal(p);
+  }
+  // Rated and Rush don't give the theme away (not even "checkmate") until the puzzle is over
+  function plainGoal(p) {
     const mine = p.moves.length / 2;
     return mine === 1 ? 'Find the best move.' : 'Find the best move. ' + mine + ' moves to find.';
   }
@@ -42,27 +53,63 @@
       if (old) for (const k of ['rating', 'best', 'played', 'pieces']) if (old[k] !== undefined) S[k] = old[k];
     }
   } catch (e) {}
-  if (S.filter !== 'all' && !CAT[S.filter]) S.filter = 'all';
   // every puzzle you have been shown counts as seen (solved, missed, skipped or looked up), so none comes back
   // by itself. Older saves only tracked solved and missed puzzles and the recent trail.
   if (!S.seenV) { S.seen = [...new Set([].concat(S.seen || [], S.solved, S.missed, S.trail))]; S.seenV = 1; }
-  let SEEN = new Set(S.seen), SOLVED = new Set(S.solved), MISSED = new Set(S.missed);
+  // Ids from older puzzle sets stay in the saved lists (so nothing is lost if they come back) but are skipped here.
+  let SEEN = new Set(S.seen), SOLVED = new Set(S.solved), MISSED = new Set(S.missed), FIN = new Set(S.fin || []);
+  let unseenN = PUZZLES.reduce((n, p) => n + (SEEN.has(p.id) ? 0 : 1), 0);
+  S.trail = (S.trail || []).filter(known);
+  S.pos = Math.min(S.pos, S.trail.length - 1);
   const PIECE_SETS = window.PU_PIECE_SETS;
   // the new Neo-style set becomes everyone's default once; any set can still be picked after that
   if (!S.classicV) { S.pieces = 'cburnett'; S.classicV = 1; }
   if (!PIECE_SETS[S.pieces]) S.pieces = 'cburnett';
   document.documentElement.dataset.pieces = S.pieces;
+  // v3 fields: mode, practice themes, review queue { id: [box, dueDay] }, reviews done today, rush best, daily results
+  const defaults = { pmode: 'rated', pthemes: [], review: {}, revDay: { d: '', n: 0 }, revRecent: [], rushBest: 0, rushLast: null, daily: {}, missRun: 0, ptips: {} };
+  for (const k in defaults) if (S[k] === undefined || S[k] === null) S[k] = JSON.parse(JSON.stringify(defaults[k]));
   const save = () => {
-    S.seen = [...SEEN]; S.solved = [...SOLVED]; S.missed = [...MISSED];
+    S.seen = [...SEEN]; S.solved = [...SOLVED]; S.missed = [...MISSED]; S.fin = [...FIN];
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
   };
+  const todayKey = () => pz.dayKey(new Date());
+  const today = () => pz.dayNum(todayKey());
+
+  // One-time upgrade of a v2 save: a theme filter becomes Practice mode, missed puzzles fill the Review queue
+  // (spread 15 a day), and past solves count toward XP and theme mastery. Nothing is reset.
+  function upgrade() {
+    if (S.v3) return;
+    if (S.filter && S.filter !== 'all') {
+      const t = pz.chipOf(S.filter);
+      if (CAT[t] || PATTERNS[t]) { S.pmode = 'practice'; S.pthemes = [t]; }
+    }
+    pz.reviewImport(S.review, S.missed.filter((id) => known(id) && !S.review[id]), today());
+    if (PU.progress && PU.progress.importLegacy && (SOLVED.size || MISSED.size)) {
+      const attempts = [];
+      SOLVED.forEach((id) => { const p = BY_ID[id]; if (p) attempts.push({ themes: pz.tacticsOf(p.themes), s: MISSED.has(id) ? 0.5 : 1 }); });
+      let missOnly = 0;
+      MISSED.forEach((id) => { if (SOLVED.has(id)) return; missOnly++; const p = BY_ID[id]; if (p) attempts.push({ themes: pz.tacticsOf(p.themes), s: 0 }); });
+      PU.progress.importLegacy({ xp: 10 * SOLVED.size + 2 * missOnly, attempts, rating: S.rating });
+    }
+    S.v3 = 1;
+    save();
+  }
 
   // ---------- puzzle state ----------
   let P = null, game = null, step = 0, player = 'w';
   let lastMove = null, mark = null, hintSq = [];
   let phase = 'play';      // play | busy | done | shown
-  let failed = false, hinted = false, practice = false, hintLevel = 0;
+  let failed = false, hinted = false, hintLevel = 0;
+  let cur = { mode: 'rated', replay: false, retry: false, daily: null };
+  let recorded = false, ratingBefore = 0;
   let deltaTimer = null, loadToken = 0;
+  let mode = MODES.includes(S.pmode) && S.pmode !== 'rush' ? S.pmode : 'rated';
+  let dailyOff = 0, reviewIdle = false;
+  const pset = { n: 0, clean: 0 };
+  const rush = { on: false, end: 0, score: 0, strikes: 0, k: 0, ids: new Set(), R: 0, timer: null, recent: [], newBest: false };
+  const unrated = () => cur.replay || cur.mode !== 'rated';
+  const dm = () => (PU.progress ? PU.progress.mode : 'full');
 
   const board = new PU.Board($('board'), {
     movable: () => (P && game && phase === 'play' && game.turn() === player ? player : null),
@@ -76,47 +123,59 @@
   }
   const later = (ms, fn) => { const token = loadToken; setTimeout(() => { if (token === loadToken) fn(); }, ms); };
 
-  function pickNext(avoid) {
-    avoid = new Set([].concat(avoid || []));
-    const f = S.filter;
-    const pool = f === 'all' ? PUZZLES : PUZZLES.filter((p) => p.cat === f);
-    let cands = pool.filter((p) => !SEEN.has(p.id) && !avoid.has(p.id));
-    // everything here has been seen: bring back the ones you missed, for practice
-    if (!cands.length) cands = pool.filter((p) => MISSED.has(p.id) && !avoid.has(p.id));
-    if (!cands.length) return null;
-    // the puzzles closest to your rating (at least 30 of them, or all within 75 points)...
-    const r = S.rating;
-    cands.sort((a, b) => Math.abs(a.rating - r) - Math.abs(b.rating - r));
-    const within = cands.filter((p) => Math.abs(p.rating - r) <= 75);
-    let near = within.length >= 30 ? within : cands.slice(0, 30);
-    // ...preferring a different kind of tactic from the last few you saw
-    if (f === 'all') {
-      const recent = S.trail.slice(-5).map((id) => BY_ID[id] && BY_ID[id].cat);
-      const fresh2 = near.filter((p) => !recent.includes(p.cat));
-      if (fresh2.length) near = fresh2;
-    }
-    return near[Math.floor(Math.random() * near.length)];
+  // ---------- picking ----------
+  const recentServed = () => S.trail.slice(-30).map((id) => BY_ID[id]).filter(Boolean);
+  const seenFn = (id) => SEEN.has(id);
+  function weakSet() {
+    const s = new Set();
+    if (!PU.progress) return s;
+    const th = PU.progress.state().themes;
+    for (const k in th) if (th[k].label === 'Needs practice') s.add(k);
+    return s;
+  }
+  const avoidSet = () => new Set(S.trail.slice(-60).concat(P ? [P.id] : []));
+  function pickRated() {
+    return pz.pick({ pool: PUZZLES, rating: S.rating, seen: seenFn, avoid: avoidSet(), recent: recentServed(), weak: weakSet(), missRun: S.missRun, rng: Math.random });
+  }
+  function pickPractice() {
+    return pz.pickPractice({ pool: PUZZLES, themes: S.pthemes, rating: S.rating, seen: seenFn, avoid: avoidSet(), recent: recentServed(), rng: Math.random });
+  }
+  function rollRevDay() { const d = todayKey(); if (S.revDay.d !== d) S.revDay = { d, n: 0 }; }
+  function dueCount() {
+    rollRevDay();
+    const due = pz.dueList(S.review, today(), known).length;
+    return Math.max(0, Math.min(due, pz.REVIEW_CAP - S.revDay.n));
+  }
+  function dailyKeyAt(off) { const d = new Date(); d.setDate(d.getDate() + off); return pz.dayKey(d); }
+  const prettyDay = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+
+  function pushTrail(id) {
+    S.trail.push(id);
+    if (S.trail.length > 200) S.trail = S.trail.slice(-200);
+    S.pos = S.trail.length - 1;
   }
 
-  function load(p, asPractice) {
+  function load(p, ctx) {
+    ctx = ctx || { mode };
     ++loadToken;
     P = p; game = new Chess(p.fen); step = 1;
-    player = game.turn() === 'w' ? 'b' : 'w';   // the first move is your opponent's; you play the other side
+    cur = { mode: ctx.mode || mode, replay: !!ctx.replay, retry: !!ctx.retry, daily: ctx.daily || null };
+    recorded = false; ratingBefore = S.rating;
+    player = p.side;   // the first move is your opponent's; you play the other side
     lastMove = null; mark = null; hintSq = []; board.clearAnno(); board.arrows = [];
-    phase = 'busy'; failed = false; hinted = false; hintLevel = 0; practice = !!asPractice;
-    if (!practice) SEEN.add(p.id);
+    phase = 'busy'; failed = false; hinted = false; hintLevel = 0;
+    if (!SEEN.has(p.id)) { SEEN.add(p.id); unseenN--; }
     const side = player === 'w' ? 'White' : 'Black';
     $('turnChip').className = 'turn-chip ' + player;
     $('meDot').className = 'side-dot ' + player;
     $('oppDot').className = 'side-dot ' + (player === 'w' ? 'b' : 'w');
     $('turnChip').innerHTML = '<span class="pc ' + player + 'k"></span>';
     $('turnText').textContent = side + ' to move';
-    $('goalText').textContent = S.filter === 'all' ? goalOf(p) : CAT[p.cat].label + ' · ' + goalOf(p);
-    $('pzNum').textContent = 'Rated ' + p.rating;
-    const revisit = practice && !asPractice.retry;
-    const note = practice ? (revisit ? 'Solve it again for practice. This try won’t change your rating.' : 'This try won’t change your rating.') : '';
+    const theme = cur.mode === 'practice' ? (S.pthemes.find((t) => pz.matches(p, t)) || null) : null;
+    $('goalText').textContent = cur.mode === 'rated' || cur.mode === 'rush' ? plainGoal(p) : (theme ? pz.labelOf(theme) + ' · ' : '') + goalOf(p);
+    $('pzNum').textContent = cur.mode === 'rush' ? 'Rush #' + rush.k : cur.daily ? 'Daily · ' + prettyDay(cur.daily)
+      : cur.mode === 'practice' && !cur.replay ? 'Practice · ' + p.rating : cur.mode === 'review' && !cur.replay ? 'Review · ' + p.rating : 'Rated ' + p.rating;
     setFeedback('neutral', 'Watch your opponent’s move…', '');
-    $('prevBtn').disabled = S.pos <= 0;
     save();
     syncButtons();
     render({ animate: false });
@@ -127,8 +186,19 @@
       PU.moveSound(mv, game, true);
       phase = 'play';
       render();
-      setFeedback('neutral', practice ? (revisit ? 'You’ve played this one' : 'Practice run') : 'Your move',
-        (practice ? note + ' ' : '') + 'Your opponent played ' + mv.san + '.');
+      const opp = 'Your opponent played ' + mv.san + '.';
+      if (cur.replay) setFeedback('neutral', cur.retry ? 'Practice run' : 'You’ve played this one', (cur.retry ? '' : 'Solve it again for practice. ') + 'This try won’t change your rating. ' + opp);
+      else if (cur.mode === 'practice') {
+        const n = theme ? (S.ptips[theme] || 0) : 99;
+        // the first few puzzles of a theme come with its teaching blurb
+        if (theme && n < 3) { S.ptips[theme] = n + 1; save(); }
+        setFeedback('neutral', 'Your move', '<p>' + opp + '</p>' + (theme && n < 3 ? '<p class="pattern">' + esc(pz.tipOf(theme)) + '</p>' : ''));
+      } else if (cur.mode === 'review') {
+        const e = S.review[p.id];
+        setFeedback('neutral', 'Review: you missed this one before', opp + (e ? ' Solve it cleanly to space it out further (step ' + (e[0] + 1) + ' of 5).' : ''));
+      } else if (cur.mode === 'rush') setFeedback('neutral', 'Your move', opp);
+      else if (cur.daily) setFeedback('neutral', 'Daily puzzle · ' + prettyDay(cur.daily), opp + ' Unrated.');
+      else setFeedback('neutral', 'Your move', opp);
       syncButtons();
     });
   }
@@ -136,7 +206,7 @@
   function finishAll() {
     P = null; phase = 'done';
     setFeedback('good', 'You finished every puzzle here!',
-      '<p>Great work. Pick another theme, or reset your progress below to play them again. Your rating is kept.</p>');
+      '<p>Great work. Pick other themes, or reset your progress below to play them again. Your rating is kept.</p>');
     $('turnText').textContent = 'All done';
     $('goalText').textContent = 'Every puzzle in this set is solved.';
     syncButtons();
@@ -158,7 +228,8 @@
     const tags = [CAT[P.cat].label].concat(P.themes.filter((t) => NAMES[t] && NAMES[t] !== CAT[P.cat].label && !CAT[P.cat].themes.includes(t)).map((t) => NAMES[t]));
     const uniq = [...new Set(tags)].slice(0, 4);
     const pattern = P.themes.find((t) => PATTERNS[t]);
-    const gameLink = P.game ? ' · <a href="https://lichess.org/' + P.game + '" target="_blank" rel="noopener">See the real game</a>' : '';
+    const url = pz.gameUrl(P);
+    const gameLink = url ? ' · <a href="' + url + '" target="_blank" rel="noopener">See the real game</a>' : '';
     return '<div class="tags">' + uniq.map((t) => '<span class="theme-tag">' + t + '</span>').join('') + '</div>'
       + '<p>' + CAT[P.cat].tip + '</p>'
       + (pattern ? '<p class="pattern">' + PATTERNS[pattern] + '</p>' : '')
@@ -168,16 +239,21 @@
     const playing = phase === 'play' || phase === 'busy';
     $('hintBtn').disabled = !P || !playing;
     $('solBtn').disabled = !P || !playing;
-    $('retryBtn').disabled = !P || playing;
+    $('retryBtn').disabled = !P || playing || rush.on || mode === 'rush';
     $('skipBtn').hidden = !playing;
     $('nextBtn').hidden = playing;
+    $('nextBtn').textContent = mode === 'rush' && !rush.on ? 'Start rush' : mode === 'review' && reviewIdle ? 'Go to rated puzzles'
+      : mode === 'daily' && !S.trail.slice(S.pos + 1).length ? 'Earlier daily puzzle' : 'Next puzzle';
     $('retryBtn').style.gridColumn = playing ? '' : '1 / -1';
+    $('prevBtn').disabled = rush.on || (P ? S.pos <= 0 : !S.trail.length);
+    $('fwdBtn').disabled = rush.on;
     renderStats();
   }
 
   // ---------- rating ----------
   function expected(pr) { return 1 / (1 + Math.pow(10, (pr - S.rating) / 400)); }
   function showDelta(d) {
+    if (dm() === 'zen') return;
     const el = $('delta');
     el.textContent = d > 0 ? '+' + d : d < 0 ? '−' + Math.abs(d) : '±0';
     el.className = 'delta show ' + (d > 0 ? 'up' : d < 0 ? 'down' : 'flat');
@@ -185,8 +261,8 @@
     deltaTimer = setTimeout(() => { el.className = 'delta'; }, 4000);
   }
   function applyResult(kind) {
-    // kind: ok | bad | help. Called once per puzzle.
-    if (practice) return 0;
+    // kind: ok | bad | help. Called once per rated puzzle; null when this try doesn't count for rating.
+    if (unrated()) return null;
     const k = S.played < 15 ? 40 : 28;
     let d = 0;
     if (kind === 'ok') { d = Math.max(2, Math.round(k * (1 - expected(P.rating)))); S.streak++; S.best = Math.max(S.best, S.streak); }
@@ -199,11 +275,58 @@
     return d;
   }
   function markSolved() {
-    if (practice) return;
+    if (unrated()) return;
     SOLVED.add(P.id);
     if (!failed) MISSED.delete(P.id);
     save();
   }
+
+  // Called exactly once per puzzle, when it is over (solved, solution shown, or left after a wrong move).
+  function finish(solvedOk) {
+    if (!P || recorded) return [];
+    recorded = true;
+    const clean = !!solvedOk && !failed && !hinted;
+    FIN.add(P.id);
+    const t = today();
+    if (cur.mode === 'review' && !cur.replay && !cur.retry) {
+      rollRevDay();
+      pz.reviewResult(S.review, P.id, clean, t);
+      S.revDay.n++;
+      S.revRecent = S.revRecent.concat(P.id).slice(-6);
+    } else if (!clean) pz.reviewMiss(S.review, P.id, t);   // a hint or the solution counts as a miss for review
+    if (cur.daily && !cur.replay) {
+      S.daily[cur.daily] = clean ? 'ok' : solvedOk ? 'help' : 'bad';
+      const keys = Object.keys(S.daily).sort();
+      if (keys.length > 60) keys.slice(0, keys.length - 60).forEach((k) => delete S.daily[k]);
+    }
+    if (cur.mode === 'rated' && !cur.replay) S.missRun = clean ? 0 : failed ? S.missRun + 1 : S.missRun;
+    if (cur.mode === 'practice' && !cur.replay) { pset.n++; if (clean) pset.clean++; }
+    save();
+    let ev = [];
+    if (PU.progress) {
+      ev = PU.progress.record({
+        kind: 'puzzle', id: P.id, rating: P.rating, userRating: ratingBefore, themes: pz.tacticsOf(P.themes),
+        solved: !!solvedOk, clean, hinted, rated: cur.mode === 'rated' && !cur.replay, replay: !!cur.replay, newRating: S.rating
+      });
+      toastEvents(ev);
+    }
+    renderMode();
+    return ev;
+  }
+  // leaving a puzzle after a wrong move still counts it as played
+  function abandon() { if (P && !recorded && failed) finish(false); }
+  function toastEvents(ev) {
+    const parts = [];
+    for (const e of ev) {
+      if (e.type === 'xp' && !rush.on) parts.push('+' + e.amount + ' XP');
+      else if (e.type === 'level') parts.push('Level ' + e.level + '!');
+      else if (e.type === 'goal') parts.push('Daily goal reached');
+      else if (e.type === 'streak') { if (e.n > 1) parts.push(e.n + '-day streak'); if (e.freezeEarned) parts.push('streak freeze earned'); }
+      else if (e.type === 'mastery') parts.push(pz.labelOf(e.theme) + ' is now Strong');
+    }
+    if (parts.length) PU.progress.toast(parts.join(' · '));
+  }
+
   function renderStats() {
     $('ratingNum').textContent = S.rating;
     $('meRating').textContent = '(' + S.rating + ')';
@@ -211,7 +334,7 @@
     $('bestNum').textContent = S.best;
     $('solvedNum').textContent = SOLVED.size.toLocaleString();
     $('history').innerHTML = S.history.map((h) => '<i class="' + h + '" title="' + (h === 'ok' ? 'Solved' : h === 'bad' ? 'Missed' : 'Solved with a hint') + '"></i>').join('');
-    $('countText').textContent = PUZZLES.length.toLocaleString() + ' puzzles from real games · rated ' + MIN_R + '–' + MAX_R + ' · ' + (PUZZLES.length - SEEN.size).toLocaleString() + ' you haven’t seen';
+    $('countText').textContent = PUZZLES.length.toLocaleString() + ' puzzles from real games · rated ' + MIN_R + '–' + MAX_R + ' · ' + Math.max(0, unseenN).toLocaleString() + ' you haven’t seen';
     $('soundLabel').textContent = PU.sound.muted ? 'Sound off' : 'Sound on';
     $('soundBtn').setAttribute('aria-pressed', String(!PU.sound.muted));
     $('soundWave').style.display = PU.sound.muted ? 'none' : '';
@@ -221,7 +344,9 @@
     document.querySelectorAll('#sndCustom [data-st]').forEach((el) => { el.textContent = PU.sound.hasCustom(el.dataset.st) ? '✓ saved' : ''; });
     const ps = PIECE_SETS[S.pieces];
     $('pieceCredit').textContent = 'Pieces: ' + ps.name + ' by ' + ps.by + ', ' + ps.lic;
-    $('themeSel').value = S.filter;
+    const due = dueCount();
+    $('dueBadge').hidden = !due;
+    $('dueBadge').textContent = due;
   }
 
   // ---------- moves ----------
@@ -257,10 +382,22 @@
     } else {
       mark = { sq: mv.to, kind: 'bad', ico: ICON.bad };
       render(); sfx.bad();
+      if (cur.mode === 'rush' && rush.on) {
+        // Rush: a wrong move is a strike and the puzzle is over
+        failed = true; phase = 'done';
+        finish(false);
+        rush.strikes++; renderRush();
+        game.undo();
+        const right = expectedMove();
+        game.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+        setFeedback('bad', 'Strike ' + rush.strikes + ' of 3', right ? '<p>The move was ' + right.san + '.</p>' : '');
+        later(700, rushAfter);
+        return;
+      }
       let d = null;
       if (!failed && !hinted) { failed = true; d = applyResult('bad'); }
       else failed = true;
-      const msg = d !== null && !practice ? 'Rating ' + (d < 0 ? '−' + Math.abs(d) : '±0') + '. Look again: checks, captures, threats.' : 'Look again: checks, captures, threats.';
+      const msg = d !== null && dm() !== 'zen' ? 'Rating ' + (d < 0 ? '−' + Math.abs(d) : '±0') + '. Look again: checks, captures, threats.' : 'Look again: checks, captures, threats.';
       setFeedback('bad', 'Not quite. Try again.', '<p>' + msg + '</p>');
       // the wrong move slides back
       later(800, () => { game.undo(); lastMove = prevLast; mark = null; phase = 'play'; render(); syncButtons(); });
@@ -286,34 +423,57 @@
     phase = 'done';
     markSolved();
     let title = 'Solved!';
-    if (!failed && !hinted) { const d = applyResult('ok'); title = practice ? 'Solved!' : 'Solved! Rating +' + d; }
-    else if (!failed && hinted) { applyResult('help'); title = practice ? 'Solved!' : 'Solved with a hint'; }
+    if (!failed && !hinted) { const d = applyResult('ok'); if (d !== null && dm() !== 'zen') title = 'Solved! Rating +' + d; }
+    else if (!failed && hinted) { applyResult('help'); title = unrated() ? 'Solved!' : 'Solved with a hint'; }
     else if (failed) title = 'Solved on a later try';
     sfx.solved();
-    setFeedback('good', title, explainBody());
+    finish(true);
+    if (cur.mode === 'rush' && rush.on) {
+      if (!hinted) rush.score++;
+      renderRush();
+      setFeedback('good', hinted ? 'Solved (with a hint, no point)' : 'Solved! ' + rush.score + ' so far', '');
+      syncButtons();
+      later(350, rushNext);
+      return;
+    }
+    let extra = '';
+    if (cur.mode === 'practice' && !cur.replay && pset.n >= 10) {
+      extra = '<p class="set-done">Set of 10 done: ' + pset.clean + ' solved first try. Keep going for another set.</p>';
+      pset.n = 0; pset.clean = 0;
+    }
+    setFeedback('good', title, explainBody() + extra);
     syncButtons();
+    renderMode();
+    // Zen: straight on to the next one
+    if (dm() === 'zen' && (cur.mode === 'rated' || cur.mode === 'practice' || cur.mode === 'review')) later(400, next);
   }
 
   function showSolution() {
     if (!P || (phase !== 'play')) return;
     if (!failed && !hinted) applyResult('bad');
-    else if (!failed && hinted && !practice) { MISSED.add(P.id); save(); }
+    else if (!failed && hinted && !unrated()) { MISSED.add(P.id); save(); }
     failed = true;
     phase = 'shown';
+    finish(false);
+    const inRush = cur.mode === 'rush' && rush.on;
+    if (inRush) { rush.strikes++; renderRush(); }
     game = new Chess(P.fen);
     const setup = game.move(parseUci(P.moves[0]));
     step = 1; lastMove = { from: setup.from, to: setup.to }; mark = null; hintSq = [];
     render(); syncButtons();
-    setFeedback('eye', 'Watch the solution', '');
+    setFeedback('eye', inRush ? 'Strike ' + rush.strikes + ' of 3 · watch the solution' : 'Watch the solution', '');
     let i = 1;
     const playNext = () => {
-      if (i >= P.moves.length) { setFeedback('eye', 'Here’s how it works', explainBody()); syncButtons(); return; }
+      if (i >= P.moves.length) {
+        if (inRush) { later(500, rushAfter); return; }
+        setFeedback('eye', 'Here’s how it works', explainBody()); syncButtons(); return;
+      }
       const mv = game.move(parseUci(P.moves[i]));
       lastMove = { from: mv.from, to: mv.to };
       PU.moveSound(mv, game, i % 2 === 0);
-      render(); i++; later(800, playNext);
+      render(); i++; later(inRush ? 450 : 800, playNext);
     };
-    later(450, playNext);
+    later(inRush ? 250 : 450, playNext);
   }
 
   function hint() {
@@ -325,38 +485,284 @@
     hintSq = [exp.from, exp.to];
     render();
     setFeedback('hint', 'Move your ' + PIECE[exp.piece] + ' to ' + exp.to + '.',
-      '<p>Now make the move on the board.' + (practice || failed ? '' : ' Your rating won’t change for this one.') + '</p>');
+      '<p>Now make the move on the board.' + (cur.mode === 'rush' ? ' In Rush a hinted puzzle scores no point.' : unrated() || failed ? '' : ' Your rating won’t change for this one.') + '</p>');
   }
 
-  // ---------- buttons ----------
-  const rated = (id) => SOLVED.has(id) || MISSED.has(id);
+  // ---------- Rush: 3 minutes, 3 strikes, getting harder ----------
+  function startRush() {
+    abandon();
+    Object.assign(rush, { on: true, end: Date.now() + 180000, score: 0, strikes: 0, k: 0, ids: new Set(), R: S.rating, recent: [], newBest: false });
+    clearInterval(rush.timer);
+    rush.timer = setInterval(rushTick, 250);
+    renderRush(); renderMode();
+    rushNext();
+  }
+  function rushTick() {
+    if (!rush.on) return;
+    if (rush.end - Date.now() <= 0) endRush('time'); else renderRush();
+  }
+  function rushNext() {
+    if (!rush.on) return;
+    const n = pz.pickRush({ pool: PUZZLES, rating: rush.R, k: rush.k, seen: seenFn, avoid: rush.ids, recent: rush.recent, rng: Math.random });
+    if (!n) { endRush('empty'); return; }
+    rush.k++; rush.ids.add(n.id); rush.recent.push(n);
+    pushTrail(n.id);
+    load(n, { mode: 'rush' });
+  }
+  function rushAfter() { if (!rush.on) return; if (rush.strikes >= 3) endRush('strikes'); else rushNext(); }
+  function endRush(why) {
+    if (!rush.on) return;
+    rush.on = false;
+    clearInterval(rush.timer);
+    ++loadToken;   // stop anything still animating
+    if (P && !recorded && phase !== 'done' && phase !== 'shown') { if (failed) finish(false); }
+    phase = 'done';
+    rush.newBest = rush.score > S.rushBest;
+    if (rush.newBest) S.rushBest = rush.score;
+    S.rushLast = rush.score;
+    save();
+    if (why !== 'left' && why !== 'switch') {
+      const head = why === 'time' ? 'Time’s up!' : why === 'strikes' ? 'Three strikes.' : 'Out of puzzles.';
+      setFeedback('good', head + ' You solved ' + rush.score, '<p>' + (rush.newBest ? 'New best score!' : 'Best: ' + S.rushBest + '.') + ' Press Start rush to go again.</p>');
+    }
+    renderRush(); renderMode(); syncButtons();
+  }
+  function renderRush() {
+    $('rushHud').hidden = !rush.on;
+    if (!rush.on) return;
+    const left = Math.max(0, rush.end - Date.now()), s = Math.ceil(left / 1000);
+    $('rushClock').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    $('rushClock').classList.toggle('low', s <= 20);
+    $('rushScore').textContent = rush.score;
+    [...$('rushStrikes').children].forEach((el, i) => el.classList.toggle('on', i < rush.strikes));
+  }
+
+  // ---------- next / back / modes ----------
+  const replayed = (id) => FIN.has(id) || SOLVED.has(id) || MISSED.has(id);
   function open(id) {
     const p = BY_ID[id];
-    if (p) load(p, rated(id) ? { retry: false } : false);
+    if (!p) return;
+    // stepping back through your history: played puzzles are practice runs; unplayed ones count as normal (unrated outside Rated)
+    load(p, { mode: mode === 'rated' ? 'rated' : 'practice', replay: replayed(id) });
   }
-  function next() {
-    if (S.pos < S.trail.length - 1) { S.pos++; save(); open(S.trail[S.pos]); return; }
-    const n = pickNext(S.trail.concat(P ? [P.id] : [])) || pickNext(P && P.id);
-    if (!n) { finishAll(); $('prevBtn').disabled = S.pos < 0 || !S.trail.length; return; }
-    S.trail.push(n.id);
-    if (S.trail.length > 200) S.trail = S.trail.slice(-200);
+  // fresh = pick a new puzzle for the current mode (ignore the forward history)
+  function next(fresh) {
+    if (rush.on) { if (phase === 'play') { skipRush(); return; } rushNext(); return; }
+    if (fresh !== true && S.pos < S.trail.length - 1) { abandon(); S.pos++; save(); open(S.trail[S.pos]); return; }
+    abandon();
     S.pos = S.trail.length - 1;
-    load(n);
+    let n = null;
+    const ctx = { mode };
+    if (mode === 'rush') { startRush(); return; }
+    if (mode === 'review' && reviewIdle && fresh !== true) { reviewIdle = false; setMode('rated'); return; }
+    if (mode === 'rated') n = pickRated();
+    else if (mode === 'practice') n = pickPractice();
+    else if (mode === 'review') {
+      rollRevDay();
+      const id = S.revDay.n >= pz.REVIEW_CAP ? null : pz.reviewPick(S.review, today(), S.revRecent, known);
+      if (!id) { reviewDone(); return; }
+      reviewIdle = false;
+      n = BY_ID[id];
+    } else if (mode === 'daily') {
+      if (fresh !== true) dailyOff--;
+      const key = dailyKeyAt(dailyOff);
+      n = pz.daily(PUZZLES, key);
+      ctx.daily = key; ctx.replay = !!S.daily[key];
+    }
+    if (!n) { finishAll(); return; }
+    pushTrail(n.id);
+    load(n, ctx);
+  }
+  function reviewDone() {
+    reviewIdle = true;
+    ++loadToken;
+    phase = 'done';
+    const capped = S.revDay.n >= pz.REVIEW_CAP;
+    const later2 = Object.keys(S.review).filter(known).map((id) => S.review[id][1]).sort((a, b) => a - b)[0];
+    const when = later2 === undefined ? '' : later2 <= today() ? ' More are waiting for tomorrow.' : ' Next one due ' + prettyDay(pz.keyOfNum(later2)) + '.';
+    setFeedback('good', capped ? 'That’s ' + pz.REVIEW_CAP + ' reviews for today' : 'Nothing to review right now',
+      '<p>' + (capped ? 'Enough for one day; reviews work best spaced out.' : Object.keys(S.review).length ? 'You’re all caught up.' : 'Puzzles you miss (or solve with a hint) come back here a few days later.') + when + '</p>');
+    syncButtons(); renderMode();
   }
   function back() {
-    if (phase === 'busy') return;
-    // from the "all done" screen, step back onto the last puzzle in the trail
+    if (phase === 'busy' || rush.on) return;
+    // from an "all done" screen, step back onto the last puzzle in the trail
     if (!P && S.trail.length) { S.pos = S.trail.length - 1; open(S.trail[S.pos]); return; }
     if (S.pos <= 0) return;
+    abandon();
     S.pos--; save(); open(S.trail[S.pos]);
   }
+  function skipRush() {
+    // skipping in Rush costs a strike
+    if (phase !== 'play') return;
+    failed = true; phase = 'done';
+    finish(false);
+    rush.strikes++; renderRush();
+    setFeedback('bad', 'Skipped · strike ' + rush.strikes + ' of 3', '');
+    later(300, rushAfter);
+  }
+  function setMode(m, opts) {
+    opts = opts || {};
+    if (!MODES.includes(m)) return;
+    if (rush.on && m !== 'rush') endRush('switch');
+    if (opts.themes && opts.themes.length) { S.pthemes = [...new Set(opts.themes.map(pz.chipOf))]; pset.n = 0; pset.clean = 0; }
+    if (m === 'practice' && !S.pthemes.length) S.pthemes = weakestThemes().map(pz.chipOf);
+    if (m !== mode) { pset.n = 0; pset.clean = 0; }
+    mode = m; S.pmode = m; reviewIdle = false; dailyOff = 0;
+    S.pos = S.trail.length - 1;
+    save();
+    buildChips();
+    renderMode();
+    if (m === 'rush') {
+      // wait for Start; leave the board as it is
+      abandon(); ++loadToken; phase = 'done';
+      setFeedback('neutral', 'Puzzle Rush', '<p>Solve as many as you can in 3 minutes. They start easy and get harder. Three wrong moves and it’s over. Unrated.</p>');
+      syncButtons();
+      return;
+    }
+    next(true);
+  }
+
+  // ---------- mode panel ----------
+  const CHIP_KEYS = ['mate1', 'mate2', 'backRankMate', 'smotheredMate', 'hanging', 'fork', 'pin', 'skewer', 'discovered', 'doubleCheck', 'removeDefender', 'trapped',
+    'deflection', 'attraction', 'interference', 'intermezzo', 'quiet', 'xray', 'sacrifice', 'promotion', 'defence', 'mate3', 'endgame'];
+  const chipCount = {};
+  const countFor = (k) => (chipCount[k] !== undefined ? chipCount[k] : (chipCount[k] = PUZZLES.reduce((n, p) => n + (pz.matches(p, k) ? 1 : 0), 0)));
+  function buildChips() {
+    const keys = CHIP_KEYS.concat(S.pthemes.filter((t) => !CHIP_KEYS.includes(t))).filter((k) => countFor(k) > 0);
+    $('themeChips').innerHTML = keys.map((k) => '<button type="button" class="tchip" data-t="' + esc(k) + '" aria-pressed="' + S.pthemes.includes(k) + '">' +
+      esc(pz.labelOf(k)) + ' <small>' + countFor(k).toLocaleString() + '</small></button>').join('');
+  }
+  function renderMode() {
+    VIEW.dataset.mode = mode;
+    document.querySelectorAll('#pzModes button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+    $('modeCard').hidden = mode === 'rated';
+    $('practiceBox').hidden = mode !== 'practice';
+    $('reviewBox').hidden = mode !== 'review';
+    $('rushBox').hidden = mode !== 'rush';
+    $('dailyBox').hidden = mode !== 'daily';
+    if (mode === 'practice') {
+      document.querySelectorAll('#themeChips .tchip').forEach((b) => b.setAttribute('aria-pressed', String(S.pthemes.includes(b.dataset.t))));
+      $('themeBlurbs').innerHTML = S.pthemes.slice(0, 3).map((t) => '<p><b>' + esc(pz.labelOf(t)) + '.</b> ' + esc(pz.tipOf(t)) + '</p>').join('');
+      $('setLine').textContent = 'This set: ' + pset.n + ' of 10 · ' + pset.clean + ' first try';
+    }
+    if (mode === 'review') {
+      rollRevDay();
+      const due = pz.dueList(S.review, today(), known).length, total = Object.keys(S.review).filter(known).length;
+      $('reviewInfo').textContent = due + ' due · ' + S.revDay.n + ' of ' + pz.REVIEW_CAP + ' done today · ' + total + ' in the queue. A clean solve spaces a puzzle out (1, 3, 7, then 21 days); a miss brings it back.';
+    }
+    if (mode === 'rush') {
+      $('rushStart').hidden = rush.on;
+      $('rushInfo').textContent = rush.on ? 'Go! Hints score no point; a skip or the solution is a strike.' : 'Best: ' + S.rushBest + (S.rushLast !== null ? ' · last: ' + S.rushLast : '') + '. Starts about 350 below your rating and climbs.';
+    }
+    if (mode === 'daily') {
+      const key = cur.daily || todayKey(), res = S.daily[key];
+      $('dailyInfo').textContent = (key === todayKey() ? 'Today' : prettyDay(key)) + ': ' + (res === 'ok' ? 'solved first try.' : res === 'help' ? 'solved.' : res === 'bad' ? 'missed. Try again tomorrow!' : 'not solved yet.') + ' Next shows earlier days.';
+    }
+    renderStats();
+  }
+
+  // ---------- progression panel ----------
+  const CORE = ['mateIn1', 'mateIn2', 'backRankMate', 'hangingPiece', 'fork', 'pin', 'skewer', 'discoveredAttack', 'capturingDefender', 'trappedPiece', 'deflection', 'attraction'];
+  function weakestThemes() {
+    if (!PU.progress) return ['fork', 'pin', 'hangingPiece'];
+    const th = PU.progress.state().themes;
+    const scored = Object.keys(th).filter((k) => th[k].label !== 'New').sort((a, b) => th[a].mastery - th[b].mastery);
+    const weak = scored.filter((k) => th[k].label === 'Needs practice').concat(scored.filter((k) => th[k].label === 'Learning')).slice(0, 3);
+    if (weak.length) return weak;
+    return CORE.slice(3).sort((a, b) => ((th[a] && th[a].n) || 0) - ((th[b] && th[b].n) || 0)).slice(0, 3);
+  }
+  let progQueued = false;
+  function scheduleProg() {
+    if (progQueued) return;
+    progQueued = true;
+    (window.requestAnimationFrame || setTimeout)(() => { progQueued = false; renderProg(); });
+  }
+  function renderProg() {
+    const m = dm();
+    VIEW.dataset.dm = m;
+    document.querySelectorAll('#dmSwitch button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dm === m)));
+    if (!PU.progress) { VIEW.dataset.noprog = '1'; return; }
+    const st = PU.progress.state();
+    $('lvlNum').textContent = 'Lv ' + st.level;
+    $('lvlFill').style.width = (100 * st.xpInLevel / st.xpForNext).toFixed(1) + '%';
+    $('lvlXp').textContent = st.xpInLevel + ' / ' + st.xpForNext + ' XP';
+    const solvedToday = st.today.solved;
+    $('goalRing').setAttribute('stroke-dasharray', Math.min(100, 100 * solvedToday / st.goal).toFixed(1) + ' 100');
+    $('goalNum').textContent = solvedToday + '/' + st.goal;
+    $('goalBtn').classList.toggle('done', solvedToday >= st.goal);
+    $('goalBtn').title = 'Daily goal: ' + st.goal + ' puzzles. Click to change (3, 5, 10 or 20).';
+    $('streakDays').textContent = st.streak;
+    $('streakSub').textContent = (st.streak === 1 ? 'day' : 'days') + (st.freezes ? ' · ' + st.freezes + ' freeze' + (st.freezes > 1 ? 's' : '') : '') + (st.best > st.streak ? ' · best ' + st.best : '');
+    // sparkline of the rating history, with the change over the last 7 days
+    const h = st.hist.slice(-300);
+    if (h.length > 1) {
+      const lo = Math.min(...h.map((x) => x[1])), hi = Math.max(...h.map((x) => x[1])), span = Math.max(20, hi - lo);
+      $('sparkLine').setAttribute('points', h.map((x, i) => (120 * i / (h.length - 1)).toFixed(1) + ',' + (33 - 30 * (x[1] - lo) / span).toFixed(1)).join(' '));
+    } else $('sparkLine').setAttribute('points', '');
+    const weekAgo = Date.now() - 7 * 864e5;
+    const base = h.find((x) => x[0] >= weekAgo);
+    const prevPt = h[h.indexOf(base) - 1] || base;
+    const wk = base ? S.rating - prevPt[1] : 0;
+    $('sparkTxt').textContent = 'Rating ' + S.rating + (base && wk ? ' (' + (wk > 0 ? '+' : '−') + Math.abs(wk) + ' this week)' : '');
+    $('progMin').textContent = solvedToday + ' today · Rating ' + S.rating;
+    if (m !== 'full') return;
+    // theme mastery grid: the core beginner themes plus anything else you've practised
+    const th = st.themes;
+    const keys = CORE.concat(Object.keys(th).filter((k) => !CORE.includes(k) && th[k].effN >= 5).sort((a, b) => th[b].n - th[a].n)).slice(0, 18);
+    const cls = { New: 'new', Learning: 'learning', 'Needs practice': 'weak', Strong: 'strong' };
+    $('masteryGrid').innerHTML = keys.map((k) => {
+      const x = th[k], label = x ? x.label : 'New';
+      const pct = x && label !== 'New' ? Math.round(100 * x.mastery) : 0;
+      return '<button type="button" class="mtile m-' + cls[label] + (x && x.rusty ? ' rusty' : '') + '" data-theme="' + esc(k) + '" title="' +
+        esc(pz.labelOf(k) + ': ' + label + (x ? ', ' + x.n + ' tried' : '') + (x && x.rusty ? ', not practised for a month' : '') + '. Click to practise.') + '">' +
+        '<b>' + esc(pz.labelOf(k)) + '</b><span class="mbar"><i style="width:' + pct + '%"></i></span><small>' + label + '</small></button>';
+    }).join('');
+    const weak = Object.keys(th).filter((k) => th[k].label === 'Needs practice').sort((a, b) => th[a].mastery - th[b].mastery)[0];
+    $('masteryNext').textContent = weak ? 'Try next: ' + pz.labelOf(weak) + ' (needs practice, ' + th[weak].n + ' tried)' : '';
+  }
+
+  // ---------- wiring ----------
   $('prevBtn').addEventListener('click', back);
   $('fwdBtn').addEventListener('click', () => { if (phase !== 'busy') next(); });
-  $('nextBtn').addEventListener('click', next);
-  $('skipBtn').addEventListener('click', () => { if (phase === 'play') next(); });
+  $('nextBtn').addEventListener('click', () => next());
+  $('skipBtn').addEventListener('click', () => { if (phase !== 'play') return; if (rush.on) skipRush(); else next(); });
   $('hintBtn').addEventListener('click', hint);
   $('solBtn').addEventListener('click', showSolution);
-  $('retryBtn').addEventListener('click', () => { if (P) load(P, { retry: true }); });
+  $('retryBtn').addEventListener('click', () => {
+    if (!P || rush.on) return;
+    abandon();
+    load(P, { mode: cur.mode === 'rush' || cur.mode === 'review' ? 'practice' : cur.mode, replay: true, retry: true });
+  });
+  $('pzModes').addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
+  $('themeChips').addEventListener('click', (e) => {
+    const b = e.target.closest('.tchip'); if (!b) return;
+    const t = b.dataset.t;
+    if (S.pthemes.includes(t)) { if (S.pthemes.length === 1) return; S.pthemes = S.pthemes.filter((x) => x !== t); }
+    else S.pthemes = S.pthemes.concat(t);
+    pset.n = 0; pset.clean = 0;
+    save(); renderMode();
+    // jump straight to a puzzle that fits, unless you're in the middle of one that does
+    if (phase === 'busy') return;
+    const fits = P && cur.mode === 'practice' && pz.matchesAny(P, S.pthemes);
+    if (!fits || phase === 'done' || phase === 'shown') next(true);
+  });
+  $('rushStart').addEventListener('click', () => { if (!rush.on) startRush(); });
+  $('dmSwitch').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-dm]'); if (!b || !PU.progress) return;
+    PU.progress.mode = b.dataset.dm;
+    renderProg();
+  });
+  $('goalBtn').addEventListener('click', () => {
+    if (!PU.progress) return;
+    const G = PU.progress.goals || [3, 5, 10, 20], g = PU.progress.state().goal;
+    PU.progress.setGoal(G[(G.indexOf(g) + 1) % G.length]);
+  });
+  $('masteryGrid').addEventListener('click', (e) => { const b = e.target.closest('.mtile'); if (b) api.practice([b.dataset.theme]); });
+  $('weakBtn').addEventListener('click', () => api.practice(weakestThemes()));
+  if (PU.progress) PU.progress.onChange(scheduleProg);
+  document.addEventListener('pu:view', (e) => { if (e.detail !== 'puzzles' && rush.on) endRush('left'); });
+
   $('soundBtn').addEventListener('click', () => { PU.sound.muted = !PU.sound.muted; renderStats(); if (!PU.sound.muted) sfx.move(); });
   $('sets').addEventListener('click', (e) => {
     const b = e.target.closest('.set-btn'); if (!b) return;
@@ -381,27 +787,17 @@
     });
     rd.readAsDataURL(f);
   });
-  // theme picker: "Mixed" plus every tactic type, with how many puzzles each has
-  $('themeSel').innerHTML = '<option value="all">Mixed (recommended)</option>' + CATS.map(([k, label]) => {
-    const n = PUZZLES.filter((p) => p.cat === k).length;
-    return n ? '<option value="' + k + '">' + label + ' (' + n.toLocaleString() + ')</option>' : '';
-  }).join('');
-  $('themeSel').addEventListener('change', () => {
-    S.filter = $('themeSel').value; save(); renderStats();
-    // jump straight to a puzzle of the chosen type, adding it to your history
-    if (phase === 'busy') return;
-    S.pos = S.trail.length - 1;
-    const fits = P && (S.filter === 'all' || P.cat === S.filter);
-    if (!fits || phase === 'done' || phase === 'shown') next();
-  });
   function resetUI() {
     $('resetWrap').innerHTML = '<button class="linkish" id="resetBtn" type="button">Reset progress</button>';
     $('resetBtn').addEventListener('click', () => {
       $('resetWrap').innerHTML = '<span class="confirm">Start over at 400? <button class="btn" id="resetYes" type="button">Reset</button><button class="btn" id="resetNo" type="button">Cancel</button></span>';
       $('resetYes').addEventListener('click', () => {
-        const pcs = S.pieces; S = fresh(); S.pieces = pcs; S.seenV = 1;
-        SEEN = new Set(); SOLVED = new Set(); MISSED = new Set();
-        save(); resetUI(); showDelta(0); next();
+        if (rush.on) endRush('switch');
+        const pcs = S.pieces; S = fresh(); S.pieces = pcs; S.seenV = 1; S.classicV = 1; S.v3 = 1;
+        for (const k in defaults) S[k] = JSON.parse(JSON.stringify(defaults[k]));
+        SEEN = new Set(); SOLVED = new Set(); MISSED = new Set(); FIN = new Set(); unseenN = PUZZLES.length;
+        mode = 'rated';
+        save(); resetUI(); showDelta(0); buildChips(); renderMode(); next(true);
       });
       $('resetNo').addEventListener('click', resetUI);
     });
@@ -415,11 +811,37 @@
     if (e.key === 'h' || e.key === 'H') hint();
   });
 
+  // ---------- public API (docs/DESIGN.md) ----------
+  const api = {
+    // puzzle objects { id, fen, moves[], rating, themes[], phase, cat }; themes may be Lichess names or type keys
+    query: (o) => pz.query(PUZZLES, o, seenFn),
+    // switch to the Puzzles tab in Practice mode on these themes
+    practice(themes) {
+      const list = (Array.isArray(themes) ? themes : [themes]).filter(Boolean);
+      if (PU.showView) PU.showView('puzzles');
+      if (typeof Chess === 'undefined') return;
+      setMode('practice', { themes: list });
+    },
+    rating: () => S.rating,
+    count: () => PUZZLES.length,
+    // read-only peek for the headless smoke test (src/tools/puzzle-smoke.js)
+    _debug: () => ({ P, step, phase, mode, cur: Object.assign({}, cur), rush: { on: rush.on, score: rush.score, strikes: rush.strikes }, S })
+  };
+  PU.puzzles = api;
+
   if (typeof Chess === 'undefined') {
     setFeedback('bad', 'The chess engine didn’t load', '<p>Check your internet connection and reload the page.</p>');
     return;
   }
-  renderStats();
+  upgrade();
+  if (!MODES.includes(S.pmode) || S.pmode === 'rush') S.pmode = mode;
+  mode = S.pmode;
+  // nothing due: open on Rated rather than an empty board
+  if (mode === 'review' && !dueCount()) mode = S.pmode = 'rated';
+  if (mode === 'practice' && !S.pthemes.length) S.pthemes = weakestThemes().map(pz.chipOf);
+  buildChips();
+  renderStats(); renderMode(); renderProg();
   S.pos = S.trail.length - 1;
-  if (S.pos >= 0 && !rated(S.trail[S.pos]) && BY_ID[S.trail[S.pos]]) open(S.trail[S.pos]); else next();
+  const last = S.trail[S.pos];
+  if (mode === 'rated' && last && !replayed(last)) open(last); else next(true);
 })();
