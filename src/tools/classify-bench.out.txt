@@ -1,20 +1,22 @@
-classify-bench  coach=src/coach.js  inputs=page  engine depth 14 multipv 3 movetime 8000
-puzzles 150, games 8, new engine searches 0, total 132s
+﻿classify-bench  coach=src/coach.js  inputs=page  engine depth 14 multipv 3 movetime 8000
+puzzles 150, games 8, new engine searches 1 (297 ms avg), depth reached min 14 median 14, total 180s
+played-move score from: P 379, A 1131, P>A 9
+capture search: 381 calls, 0 ran out of time/nodes, 0.08 ms avg, 1.0 ms max
 
 Label counts (rows = what the move objectively is)
 group                    brilli  great   best excell   good inaccu mistak   miss blunde   total
-puzzle setup (error)          0      0      4      0      0      0      0      1    145     150
+puzzle setup (error)          0      0      2      0      0      1      1      1    145     150
 puzzle solver (sac tag)      46     56     64      1      0      0      0      0      0     167
 puzzle opp reply              0      0    198     24     14      4      1      0      0     241
 puzzle solver (other)         2     92    130      0      0      0      0      0      0     224
-beginner games                0      0    231    150     79     40     18      4     21     543
+beginner games                0      0    227    153     79     41     18      4     21     543
 cases: real sac/great         3      0      0      0      0      0      0      0      0       3
-cases: traps                  0      0      8      2      2      0      0      0      1      13
+cases: traps                  0      0      8      3      2      1      0      0      1      15
 
 a. solver moves rated inaccuracy/mistake/miss/blunder: 0/391 (0.0%), rated "good": 0
-b. setup moves rated mistake/blunder/miss: 146/150 (97.3%)
+b. setup moves rated mistake/blunder/miss: 147/150 (98.0%)
    first solver move brilliant: sacrifice-tagged 39/60, untagged 1/90
-c. hand-made cases passed: 16/16
+c. hand-made cases passed: 18/18
    ok   Legal mate: Nxe5 leaves the queen                   Nxe5    brilliant  want brilliant
    ok   back-rank Qe8+ queen sac, mate next (puzzle 0ezOU)  Qe8+    brilliant  want brilliant
    ok   rook sac Rxg6+ (puzzle Xv4Cr)                       Rxg6+   brilliant  want brilliant
@@ -26,17 +28,21 @@ c. hand-made cases passed: 16/16
    ok   simple recapture Qxd5                               Qxd5    best       not brilliant/great
    ok   even trade Nxd4 Nxd4 (recapture)                    Qxd4    best       not brilliant
    ok   lost position, Nh3 allows mate in 2 (beginner game 6)Nh3     blunder    want blunder
+   ok   Bxf7 ends the game in a draw (review)               Bxf7    excellent  not brilliant/great
+   ok   mated in 5, g5 shortens it to 4 (beginner game 3)   g5      inaccuracy want inaccuracy/mistake
    ok   won game (+7), Bf5 left en prise (beginner game)    Bf5     good       not brilliant
    ok   won game (+7), Ba3 offered (beginner game)          Ba3     excellent  not brilliant
    ok   won game (+6), Nd4 into a pawn (beginner game)      Nd4     good       not brilliant
    ok   won game (+5.5), Nxa2+ trade (beginner game)        Nxa2+   best       not brilliant
    ok   won game (+6), Na2+ check (beginner game)           Na2+    best       not brilliant
 
-setup failures (4):
-  ai1Tk r412 #0 Re1 [backRankMate endgame hangingPiece mateIn1 queenRookEndgame] -> best loss 0.000 wp 0.00>0.00
+d. vs labels-r1.json: 6/1341 labels differ (0.4%), 1 of them in or out of brilliant/great or mistake/miss/blunder
+   best>excellent 3, best>inaccuracy 2, best>mistake 1
+
+setup failures (3):
+  ai1Tk r412 #0 Re1 [backRankMate endgame hangingPiece mateIn1 queenRookEndgame] -> inaccuracy loss 0.060 wp 0.00>0.00
   R9CuJ r659 #0 Rxg6+ [endgame pin rookEndgame] -> best loss 0.000 wp 0.32>0.32
   ZM76S r1608 #0 Qxg2 [quietMove] -> best loss 0.000 wp 0.40>0.40
-  BkNup r1709 #0 Rbd8 [endgame mateIn2 operaMate] -> best loss 0.000 wp 0.00>0.00
 
 puzzle brilliants:
   pA3Or r610 #1 Qe1+ [backRankMate mateIn2 sacrifice]  1r4k1/B4p1p/3pr1p1/1p1Nq3/8/PQ6/5PPP/3R2K1 b - - 0 25 e5e1

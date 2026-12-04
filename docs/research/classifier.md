@@ -101,6 +101,27 @@ node src/tools/classify-bench.js --coach <old coach.js> --inputs v23     # v23 b
 node src/tools/classify-bench.js --movetime 300 --vs labels.json         # busy-PC stability, after a run with --out labels.json
 ```
 
+## Review fixes (second commit, coach.js and tools only)
+
+- **No Great or Brilliant when the move ends the game.** That covers mate, stalemate, insufficient material and `B.terminal`. Example: Bxf7 into bishop vs bare king. In level positions (win chance under 55%) a Brilliant also needs the strict best move.
+- **The played-move score P now has to be deep enough.** P is `{ u, e, d }`; the page must pass `d`, the depth the searchmoves search reached.
+  - P is comparable only when `d >= max(10, depth of A - 1)`.
+  - A shallower P still sets the loss bands, but can't give Best, Great or Brilliant.
+  - A P that scores above A's best gives Best only.
+  - `classify` now returns `src`: `A`, `P`, `P-shallow`, `P>A` or `B`.
+- **Mate distances count.** If you're being mated either way, letting it come sooner is at least an Inaccuracy, and a Mistake if it is 2 or more moves sooner. A slower mate is Excellent, not Best.
+- **The capture search is rewritten on a plain board array.**
+  - The old version used chess.js move lists, which cost about 1 ms each because chess.js builds move notation for every move.
+  - The bench now averages 0.08 ms per call with a 1 ms maximum, and no call ran out of time or nodes. Before, 29 of 480 game-position calls timed out, with a worst case of 72 ms.
+  - It is still capped at 60 ms or 20k nodes. If the cap is hit the result is "unknown", which means no sacrifice. Results are cached per position and move, so `explain` reuses them.
+- **Removed the unreachable text** "Checkmate! And with a sacrifice on the way."
+- **New `needsPlayedScore({ fen, u, A, inBook })` helper.** It returns false for book moves, a missing or terminal A, a move already in A's lines, forced moves, and moves that end the game. The page can skip the extra searchmoves search in those cases.
+- **Bench after these fixes** (warm cache, all 150 puzzles plus games):
+  - Hand-made cases: 18/18, with two new ones (the Bxf7 draw and mate in 5 cut to 4).
+  - 6 of 1341 labels changed. 3 changed from Best to Inaccuracy or Mistake because they let a mate come sooner, and 3 changed from Best to Excellent because they mate more slowly.
+  - The number of Brilliants is unchanged.
+  - coach-test output is unchanged.
+
 ## Remaining known weaknesses
 
 - **Noise between neighbouring labels.** Best/Excellent and Good/Inaccuracy still flip near the band edges at depth 14. That is the engine, not the classifier.

@@ -40,6 +40,12 @@ module.exports = [
   // (with the played move scored in the same search, win chances 0.00002 vs 0 must not count as "equal")
   { name: 'lost position, Nh3 allows mate in 2 (beginner game 6)', kind: 'trap', fen0: START,
     moves: require('./classify-games.json')[5].moves.slice(0, 64), expect: { in: ['blunder'] } },
+  // a "sacrifice" that ends the game: Bxf7 leaves bishop vs bare king, a draw by insufficient material
+  { name: 'Bxf7 ends the game in a draw (review)', kind: 'trap', fen0: '8/4kp2/8/8/2B5/8/6K1/8 w - - 0 1',
+    moves: ['c4f7'], expect: { not: ['brilliant', 'great'] } },
+  // being mated anyway (mate in 5), g5 lets it come a move sooner: not "Best" even though both are 0%
+  { name: 'mated in 5, g5 shortens it to 4 (beginner game 3)', kind: 'trap', fen0: START,
+    moves: require('./classify-games.json')[2].moves.slice(0, 70), expect: { in: ['inaccuracy', 'mistake'] } },
   // beginner game, Black already +7: leaving a bishop en prise is no sacrifice worth "Brilliant"
   // (v23: not in the engine's top 3, so it was scored from a different search and came out "Best")
   { name: 'won game (+7), Bf5 left en prise (beginner game)', kind: 'trap', fen0: 'r1b1kbnr/ppp2ppp/2n5/qB6/4P3/2N5/PPP2PPP/R1B1K1NR b KQkq - 3 7',
