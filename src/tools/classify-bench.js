@@ -31,6 +31,7 @@ const VERBOSE = flag('verbose');
 const mv = Coach.mv;
 
 const LABELS = ['book', 'brilliant', 'great', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+const SRC = {};   // where classify took the played move's score from (A / P / P-shallow / P>A / B)
 const GOOD = ['brilliant', 'great', 'best', 'excellent'];
 const BAD = ['inaccuracy', 'mistake', 'miss', 'blunder'];
 
@@ -53,6 +54,9 @@ async function runLine(eng, fen0, moves) {
     const fen = g.fen();
     const inp = await inputsFor(eng, fen, u);
     const c = Coach.classify(Object.assign({ fen, u, prev, inBook: false }, inp));
+    if (c.src) SRC[c.src] = (SRC[c.src] || 0) + 1;
+    // the page skips the played-move search when the helper says it's pointless: check that agrees with classify
+    if (Coach.needsPlayedScore && inp.P && !Coach.needsPlayedScore({ fen, u, A: inp.A, inBook: false })) SRC.skipNeeded = (SRC.skipNeeded || 0) + 1;
     let text = '';
     try { const x = Coach.explain(Object.assign({ fen, u, cls: c.cls, isYou: true, prev }, inp)); text = x.parts.join(' ').replace(/<\/?b>/g, ''); }
     catch (e) { text = 'EXPLAIN ERROR ' + e.message; }
@@ -155,6 +159,8 @@ function table(title, rows) {
   const ds = eng.depths.slice().sort((a, b) => a - b);
   console.log('classify-bench  coach=' + path.basename(path.dirname(coachPath)) + '/' + path.basename(coachPath) + '  inputs=' + INPUTS + '  engine depth ' + SET.depth + ' multipv ' + SET.multipv + ' movetime ' + SET.movetime);
   console.log('puzzles ' + puzzles.length + ', games ' + GAMES.length + ', new engine searches ' + eng.calls + (eng.calls ? ' (' + (eng.ms / eng.calls).toFixed(0) + ' ms avg)' : '') + (ds.length ? ', depth reached min ' + ds[0] + ' median ' + ds[ds.length >> 1] : '') + ', total ' + ((Date.now() - t0) / 1000).toFixed(0) + 's');
+  if (Object.keys(SRC).length) console.log('played-move score from: ' + Object.entries(SRC).map(([k, v]) => k + ' ' + v).join(', '));
+  if (Coach.qStats) { const q = Coach.qStats; console.log('capture search: ' + q.calls + ' calls, ' + q.aborted + ' ran out of time/nodes, ' + (q.ms / Math.max(1, q.calls)).toFixed(2) + ' ms avg, ' + q.maxMs.toFixed(1) + ' ms max'); }
   table('Label counts (rows = what the move objectively is)', conf);
   console.log('\na. solver moves rated inaccuracy/mistake/miss/blunder: ' + solverBad + '/' + solverN + ' (' + (100 * solverBad / solverN).toFixed(1) + '%), rated "good": ' + solverSoft);
   console.log('b. setup moves rated mistake/blunder/miss: ' + setupOk + '/' + setupN + ' (' + (100 * setupOk / setupN).toFixed(1) + '%)');
