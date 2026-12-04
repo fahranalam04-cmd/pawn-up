@@ -199,6 +199,29 @@ t('query: themes, rating bounds, phase, limit, excludeSeen', () => {
   for (const th of ['backRankMate', 'fork', 'pin', 'skewer', 'discoveredAttack', 'capturingDefender', 'mateIn2', 'hangingPiece'])
     assert.ok(pz.query(PUZZLES, { themes: [th], maxRating: 1200 }).length >= 30, th);
 });
+t('rating: provisional losses <= 8, gains <= 12; later losses <= 12, gains <= 16', () => {
+  for (let R = 100; R <= 2200; R += 50) for (let P = 300; P <= 2000; P += 50) {
+    const lp = pz.ratingDelta(R, P, 0, 'bad'), gp = pz.ratingDelta(R, P, 19, 'ok'), l = pz.ratingDelta(R, P, 20, 'bad'), g = pz.ratingDelta(R, P, 500, 'ok');
+    assert.ok(lp <= -1 && lp >= -8, 'prov loss ' + lp); assert.ok(gp >= 2 && gp <= 12, 'prov gain ' + gp);
+    assert.ok(l <= -1 && l >= -12, 'loss ' + l); assert.ok(g >= 2 && g <= 16, 'gain ' + g);
+  }
+  assert.strictEqual(pz.PROVISIONAL, 20);
+});
+t('rating: a beginner on 400 loses little to a miss, and five misses stay modest', () => {
+  assert.strictEqual(pz.ratingDelta(400, 400, 0, 'bad'), -8);
+  assert.strictEqual(pz.ratingDelta(400, 400, 0, 'ok'), 12);
+  let r = 400; for (let i = 0; i < 5; i++) r += pz.ratingDelta(r, r - 50, i, 'bad');
+  assert.ok(r >= 400 - 5 * 8 && r >= 360, 'five misses in a row: ' + r);
+  assert.strictEqual(pz.ratingDelta(400, 400, 0, 'help'), 0);
+});
+t('rating: harder puzzle pays more and costs less; easier the reverse', () => {
+  assert.ok(pz.ratingDelta(600, 800, 50, 'ok') > pz.ratingDelta(600, 500, 50, 'ok'));
+  assert.ok(pz.ratingDelta(600, 800, 50, 'bad') > pz.ratingDelta(600, 500, 50, 'bad'));
+});
+t('pieceCount counts every piece on the board', () => {
+  assert.strictEqual(pz.pieceCount('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'), 32);
+  assert.strictEqual(pz.pieceCount('8/8/4k3/8/8/4K3/4P3/8 w - - 0 1'), 3);
+});
 t('pieceAt reads FEN squares', () => {
   assert.strictEqual(pz.pieceAt('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'g1'), 'n');
   assert.strictEqual(pz.pieceAt('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'e4'), '');

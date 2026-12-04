@@ -8,7 +8,9 @@
 #view-puzzles .lvl-bar i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width .4s; }
 #view-puzzles .lvl-xp { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 #view-puzzles .prog-min-line { display: none; flex: 1; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
-#view-puzzles .dm-switch { display: flex; flex: none; margin-left: auto; padding: 2px; border-radius: 9px; background: var(--panel-2); }
+#view-puzzles .dm-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; margin-left: auto; }
+#view-puzzles .dm-lab { font-size: 10px; line-height: 1; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+#view-puzzles .dm-switch { display: flex; flex: none; padding: 2px; border-radius: 9px; background: var(--panel-2); }
 #view-puzzles .dm-switch button { border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 7px; cursor: pointer; }
 #view-puzzles .dm-switch button:hover { color: var(--fg); }
 #view-puzzles .dm-switch button[aria-pressed="true"] { background: var(--panel); color: var(--fg); box-shadow: 0 0 0 1px var(--line); }
@@ -36,13 +38,13 @@
 #view-puzzles[data-dm="zen"] .prog-card { padding: 0; background: transparent; border-color: transparent; }
 
 #view-puzzles .mastery-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#view-puzzles .mastery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-top: 10px; }
+#view-puzzles .mastery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; margin-top: 10px; }
 #view-puzzles .mtile {
   min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 7px 8px; text-align: left; cursor: pointer;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); color: var(--fg);
 }
 #view-puzzles .mtile:hover { border-color: var(--muted); }
-#view-puzzles .mtile b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-puzzles .mtile b { font-size: 12.5px; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
 #view-puzzles .mtile small { font-size: 11px; color: var(--muted); }
 #view-puzzles .mbar { height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
 #view-puzzles .mbar i { display: block; height: 100%; background: var(--muted); }

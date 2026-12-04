@@ -127,6 +127,8 @@ const ok = (msg) => { steps++; console.log('ok', msg); };
   click('nextBtn');
   await wrongMove();
   assert.ok(D().S.rating < r1, 'wrong move costs rating');
+  assert.ok(r1 - D().S.rating <= 12, 'a single miss costs at most 12 points, cost ' + (r1 - D().S.rating));
+  assert.ok(/Rating −\d+/.test(els.fbBody.innerHTML), 'the miss message states the rating change');
   const missedId = D().P.id;
   await sleep(900);
   click('solBtn');
@@ -174,11 +176,26 @@ const ok = (msg) => { steps++; console.log('ok', msg); };
   assert.strictEqual(D().rush.score, 2);
   await wrongMove();
   assert.strictEqual(D().rush.strikes, 1);
-  await sleep(900);
+  assert.ok(/Strike 1\/3 — the move was /.test(els.fbTitle.textContent), 'strike text: ' + els.fbTitle.textContent);
+  assert.ok(els.pzStrike.classList.contains('show') && /Strike 1\/3/.test(els.pzStrike.textContent), 'strike banner on the board');
+  await sleep(1100);
   await waitPlay();
   document.dispatch('pu:view', 'play');   // leaving the tab ends the rush
   assert.strictEqual(D().rush.on, false); assert.strictEqual(D().S.rushBest, 2);
   ok('rush: 2 solved, a strike on a wrong move, best score saved, ends when leaving the tab');
+
+  // a brand-new profile in Rated mode sees the one-line tip, once dismissed it stays away
+  const played0 = D().S.played;
+  D().S.played = 0; D().S.tipOff = 0;
+  pick('pzModes', { mode: 'rated' });
+  await waitPlay(); await sleep(400);
+  assert.ok(/New here\? Try the Learn tab first/.test(els.fbBody.innerHTML), 'tip for a fresh profile: ' + els.fbBody.innerHTML);
+  els.fbBody.fire('click', { closest: () => ({}) });
+  assert.strictEqual(D().S.tipOff, 1);
+  click('nextBtn'); click('skipBtn'); await waitPlay(); await sleep(400);
+  assert.ok(!/New here/.test(els.fbBody.innerHTML), 'tip stays dismissed');
+  D().S.played = played0;
+  ok('fresh profile: dismissible Learn/Practice tip in Rated');
 
   // zen auto-advance
   pick('pzModes', { mode: 'rated' });
