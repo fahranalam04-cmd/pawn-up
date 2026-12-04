@@ -2,7 +2,8 @@
 // usage: node src/tools/motif-test.js [sample=3000]
 const { Chess } = require('../vendor/chess.min.js');
 const Coach = require('../coach.js')(Chess);
-const P = require('../puzzles.json');
+// puzzles.json is the compact v3 format now; decode it back to [id, fen, moves, rating, themes] rows
+const P = require('../puzzle.head.js').decode(require('../puzzles.json')).map((p) => [p.id, p.fen, p.moves.join(' '), p.rating, p.themes.join(' ')]);
 const N = +(process.argv[2] || 3000);
 const want = { fork: (f) => f.fork, pin: (f) => f.pin, skewer: (f) => f.skewer, discoveredAttack: (f) => f.discovered, doubleCheck: (f) => f.doubleCheck, mateIn1: (f) => f.mate, hangingPiece: (f) => f.captured && f.won >= 1 };
 const stat = {}; const fp = {}; const ex = {};
