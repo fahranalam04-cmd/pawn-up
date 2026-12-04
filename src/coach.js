@@ -104,6 +104,41 @@
     g.undo();
     return Math.max(0, gain - back);
   }
+  // Material the side to move can win by captures alone (a small capture-only search, both sides may stop
+  // trading whenever it suits them). Unlike seeOn it sees every square at once, so pins, x-rays, overloaded
+  // defenders, counter-captures ("desperados") and pieces left hanging elsewhere are all counted.
+  // Material only: a capture that walks into mate still counts as winning the piece (that is what a sacrifice is).
+  // returns { v, m }: v >= 0 in pawns, m = the first capture of the best sequence (null: better not to capture)
+  function qGain(g, budget) {
+    const B = { n: budget || 4000 };
+    const caps = (h) => h.moves({ verbose: true }).filter((m) => m.captured || m.promotion)
+      .sort((a, b) => (VAL[b.captured || 'p'] - VAL[a.captured || 'p']) || (VAL[a.piece] - VAL[b.piece]));
+    const gainOf = (m) => (m.captured ? VAL[m.captured] : 0) + (m.promotion ? VAL[m.promotion] - 1 : 0);
+    function q(h, d, a, b) {
+      if (0 >= b || d >= 10 || --B.n <= 0) return 0;
+      let best = 0;
+      for (const m of caps(h)) {
+        const gn = gainOf(m);
+        if (gn <= best) continue;   // can't beat what we already have, even if it's free
+        h.move(m);
+        const v = gn - q(h, d + 1, gn - b, gn - Math.max(a, best));
+        h.undo();
+        if (v > best) { best = v; if (best >= b) return best; }
+      }
+      return best;
+    }
+    let best = 0, bm = null;
+    const roots = [];
+    for (const m of caps(g)) {
+      const gn = gainOf(m);
+      g.move(m);
+      const v = gn - q(g, 1, -Infinity, Infinity);
+      g.undo();
+      roots.push({ m, v });
+      if (v > best) { best = v; bm = m; }
+    }
+    return { v: best, m: bm, roots };
+  }
   // pieces of `color` the opponent could win right now if it were their move: [{ sq, t, v }], biggest first
   function hangers(fen, color, minV) {
     const f = asTurn(fen, other(color));
@@ -364,53 +399,77 @@
   }
 
   // ---------- classifying a move ----------
-  // The played move's score: from the same search as the best move when the engine looked at it (top lines),
-  // otherwise from the search of the position after it.
-  function playedEval(A, B, u) {
+  // The played move's score, comparable with the best move's:
+  //  1. from A's own lines when the engine's top lines include it;
+  //  2. else from P: the same position searched to the same depth with only this move allowed ("searchmoves");
+  //  3. else (old saved reviews) from the search of the position after it: a different search, so it is only
+  //     trusted for the rough bands, never for Best/Great/Brilliant.
+  function playedEval(A, B, u, P) {
     const line = A && A.lines && A.lines.find((l) => l.u === u);
     if (line) return { e: line.e, same: true, rank: A.lines.indexOf(line) };
+    if (P && P.e && (!P.u || P.u === u)) return { e: P.e, same: true, rank: -1 };
     return { e: B ? B.e : null, same: false, rank: -1 };
   }
-  // Is u a real piece sacrifice? (the opponent could take material worth 2+ more than we took, by exchange)
+  // shallowest depth among a search's lines (undefined when the analysis didn't record depths)
+  const depthOf = (a) => (a && a.lines && a.lines.length && a.lines.every((l) => l.d) ? Math.min(...a.lines.map((l) => l.d)) : undefined);
+  const MIN_DEPTH = 10;   // below this (a slow or busy PC cut the search short) no Great or Brilliant
+  const WP_CRUSH = 1 / (1 + Math.exp(-K * 400));   // win chance at +4 (81%): "completely winning" already
+  // Is u a real piece sacrifice? After it, the opponent can win (by captures alone) at least 2 points more than
+  // this move took, and more than they could already win before it; and what they take first is a piece.
+  // Counted with a small capture search (qGain), not a one-square exchange count, so these are NOT sacrifices:
+  // a "hanging" piece whose capture loses material straight back (pin, x-ray, counter-capture, overloaded
+  // defender), a piece that was already lost before the move, an even trade, and promotions.
+  // returns { sq, t, v } (the piece given up and the net material given) or null
   function sacrifice(fen, u) {
     const g = new Chess(fen);
     const m = g.move(mv(u));
     if (!m || m.piece === 'k' || m.promotion) return null;
-    const fen1 = g.fen();
     const capV = m.captured ? VAL[m.captured] : 0;
-    const B1 = parseB(fen1);
-    const g1 = new Chess(fen1);
-    let best = null;
-    for (let i = 0; i < 64; i++) {
-      const p = B1[i];
-      if (!p || p.c !== m.color || p.t === 'k' || p.t === 'p') continue;
-      const v = seeOn(g1, sqName(i)) - capV;
-      if (v >= 2 && (!best || v > best.v)) best = { sq: sqName(i), t: p.t, v };
-    }
-    if (!best) return null;
-    // a piece that was already loose before this move is not a sacrifice made by this move
-    // after a check, what was already loose is not this move's doing (and can't be measured)
-    if (best.sq !== m.to && new Chess(fen).in_check()) return null;
-    if (best.sq !== m.to) {
-      const before = hangers(fen, m.color, 2);
-      if (before.some((h) => h.sq === best.sq)) return null;
-    }
-    return best;
+    const after = qGain(g);
+    if (!after.m) return null;
+    const t = after.m.captured, sq = after.m.to;
+    if (!t || t === 'p') return null;
+    // what taking there gains beyond the best capture somewhere else (e.g. a rook that was hanging anyway and
+    // falls in the same sequence) and beyond what this move took
+    const elsewhere = Math.max(0, ...after.roots.filter((r) => r.m.to !== sq).map((r) => r.v));
+    const v = after.v - Math.max(capV, elsewhere);
+    if (v < 2) return null;
+    // a piece that was already lost before this move is not a sacrifice made by this move:
+    // the moved piece, if it was already hanging where it stood (for as much), or a piece left where it already hung.
+    // After a check, what was already loose can't be measured by passing the move: only the moved piece counts.
+    if (new Chess(fen).in_check()) return sq === m.to ? { sq, t, v } : null;
+    const before = hangers(fen, m.color, 2);
+    if (sq === m.to) { const h = before.find((x) => x.sq === m.from); if (h && h.v >= v) return null; }
+    else if (before.some((x) => x.sq === sq)) return null;
+    return { sq, t, v };
   }
-  // c = { fen, u, A, B, prev, inBook, legal }  ->  { cls, loss, wpBefore, wpAfter, acc }
+  // c = { fen, u, A, B, P, prev, inBook }  ->  { cls, loss, wpBefore, wpAfter, acc }
+  //   A: analysis of the position before the move, B: after it, P: the played move scored in A's position
+  //   (searchmoves, same depth; only needed when A's lines don't include the move)
   function classify(c) {
     const { fen, u, A, B, prev, inBook } = c;
     const mover = turnOf(fen);
     const g = new Chess(fen);
     const legal = g.moves().length;
     const best = A && A.lines && A.lines[0] ? A.lines[0].u : null;
-    const wpBest = wpFor(A ? A.e : null, mover);
-    const pe = playedEval(A, B, u);
+    let wpBest = wpFor(A ? A.e : null, mover);
+    const pe = playedEval(A, B, u, c.P);
     let wpPlayed = wpFor(pe.e, mover);
     // a terminal position after the move (mate or stalemate) is exact
-    if (B && B.terminal) wpPlayed = wpFor(B.e, mover);
-    const isBest = u === best || legal === 1 || (pe.same && wpBest - wpPlayed <= 0.001);
+    if (B && B.terminal) { wpPlayed = wpFor(B.e, mover); pe.e = B.e; pe.same = true; }
+    // searched on its own, the played move can score above the engine's first choice: then it is the best
+    if (pe.same && wpPlayed > wpBest) wpBest = wpPlayed;
+    // (win chances flatten out at the extremes, so mates are compared as mates: giving up a forced mate, or
+    // walking into one the best move avoided, is never "as good as the best move")
+    const mateKept = !mateFor(A && A.e, mover) || mateFor(pe.e, mover);
+    const mateAvoided = !mateFor(pe.e, other(mover)) || mateFor(A && A.e, other(mover));
+    const isBest = u === best || legal === 1 || (pe.same && wpBest - wpPlayed <= 0.001 && mateKept && mateAvoided);
     let loss = isBest ? 0 : Math.max(0, wpBest - wpPlayed);
+    // the best alternative to the played move, from the same search
+    const alts = A && A.lines ? A.lines.filter((l) => l.u !== u) : [];
+    const wpAlt = alts.length ? Math.max(...alts.map((l) => wpFor(l.e, mover))) : null;
+    const dA = depthOf(A);
+    const deepEnough = dA === undefined || dA >= MIN_DEPTH;
     let cls;
     if (inBook) cls = 'book';
     else if (isBest) cls = 'best';
@@ -429,13 +488,17 @@
       const missedMate = mateFor(A && A.e, mover);
       if (missedMate && missedMate <= 3 && !mateFor(pe.e, mover) && wpPlayed < 0.97 && !isBest && !allowed) cls = 'miss';
       else if (['mistake', 'blunder'].includes(cls) && !allowed && prev && ['mistake', 'blunder', 'miss'].includes(prev.cls) && prev.loss >= 0.1 && wpBest >= 0.55 && wpPlayed >= 0.2) cls = 'miss';
-      if (cls === 'best' || cls === 'excellent') {
-        const sac = wpPlayed >= 0.5 && wpBest <= 0.95 ? sacrifice(fen, u) : null;
+      if ((cls === 'best' || cls === 'excellent') && pe.same && deepEnough) {
+        // Brilliant (as chess.com defines it): a sound piece sacrifice that is the best move or nearly, when you
+        // aren't losing after it and weren't completely winning anyway (the best other move stays under +4).
+        // A sacrifice that forces mate still counts, as long as the quieter moves didn't win just as surely.
+        const winningAnyway = wpAlt !== null && wpAlt >= WP_CRUSH;
+        const sac = wpPlayed >= 0.5 && !winningAnyway && (cls === 'best' || loss <= 0.01) ? sacrifice(fen, u) : null;
         const m = g.move(mv(u));
         const recapture = prev && prev.captured && prev.to === m.to;
-        const second = A && A.lines && A.lines[1] ? wpFor(A.lines[1].e, mover) : null;
-        if (sac && (cls === 'best' || loss <= 0.01) && !g.in_checkmate()) cls = 'brilliant';
-        else if (cls === 'best' && second !== null && !recapture && wpPlayed >= 0.4 && wpBest - second >= 0.2 && !g.in_checkmate()) {
+        const second = wpAlt;
+        if (sac && !g.in_checkmate()) cls = 'brilliant';
+        else if (cls === 'best' && second !== null && !recapture && wpPlayed >= 0.4 && wpPlayed - second >= 0.2 && !g.in_checkmate()) {
           // natural moves stay "Best": captures that win or trade material, saving an attacked piece, answering check,
           // or one more step in a mate that other moves would still win easily
           const f = motifs(fen, u);
@@ -544,7 +607,8 @@
         parts.push(s);
         if (does) parts.push(does);
       } else if (cls === 'great') {
-        const second = A.lines[1] ? wpFor(A.lines[1].e, mover) : null;
+        const alts = A.lines.filter((l) => l.u !== u);
+        const second = alts.length ? Math.max(...alts.map((l) => wpFor(l.e, mover))) : null;
         let s = 'The only good move here.';
         if (second !== null && second < 0.3) s += ' Every other move would lose.';
         else if (second !== null && wpFor(A.e, mover) >= 0.7 && second < 0.6) s += ' Other moves would throw away ' + who.your + ' advantage.';

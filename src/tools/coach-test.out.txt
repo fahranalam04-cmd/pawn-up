@@ -1,144 +1,144 @@
 
 === Scholar’s mate ===
-1. e4       best        +0.4 → +0.2    It takes space in the center. The position is balanced.
-1… e5       best        +0.2 → +0.3    It takes space in the center. The position is balanced.
-2. Bc4      good        +0.3 → +0.0    It develops your bishop. Even better was Nf3, which attacks the undefended pawn on e5 and develops your knight.
-2… Nc6      excellent   +0.0 → +0.2    It develops Black’s knight. The engine’s top choice was Nf6.
-3. Qh5      inaccuracy  +0.2 → −0.3    Bringing the queen out this early lets your opponent gain time by attacking it, as with g6. Best was Nf3, which develops your knight.
+1. e4       best        +0.4 → +0.3    It takes space in the center. The position is balanced.
+1… e5       excellent   +0.3 → +0.3    It takes space in the center. The engine’s top choice was e6.
+2. Bc4      good        +0.3 → +0.1    It develops your bishop. Even better was Nf3, which attacks the undefended pawn on e5 and develops your knight.
+2… Nc6      excellent   +0.1 → +0.3    It develops Black’s knight. The engine’s top choice was Nf6.
+3. Qh5      good        +0.3 → −0.3    It threatens checkmate with Qxf7#. Even better was Nf3, which develops your knight.
 3… Nf6      blunder     −0.3 → +M1     This allows checkmate in one: Qxf7#. Best was g6, which stops the checkmate threat (Qxf7#) and attacks the undefended queen on h5.
 4. Qxf7#    best        +M1 → 1-0      Checkmate!
-accuracy  White 89.4  Black 19.4
+accuracy  White 89.3  Black 18.4
 
 === Legal’s mate ===
 1. e4       best        +0.3 → +0.3    It takes space in the center. The position is balanced.
-1… e5       best        +0.3 → +0.2    It takes space in the center. The position is balanced.
-2. Nf3      best        +0.2 → +0.3    It attacks the undefended pawn on e5 and develops your knight. The position is balanced.
-2… d6       excellent   +0.3 → +0.5    It defends Black’s pawn on e5. The engine’s top choice was Nc6.
-3. Bc4      excellent   +0.5 → +0.4    It develops your bishop. The engine’s top choice was d4.
-3… Bg4      good        +0.4 → +0.9    It pins the knight to the queen and develops Black’s bishop. Even better was Nf6, which attacks the undefended pawn on e4 and develops Black’s knight.
-4. Nc3      good        +0.9 → +0.5    It develops your knight. Even better was h3, which attacks the undefended bishop on g4.
-4… g6       mistake     +0.5 → +2.3    This allows Nxe5, a discovered attack on Black’s bishop. Black loses a bishop and a pawn for a knight after 5. Nxe5 dxe5 6. Qxg4. Best was Nc6, which develops Black’s knight.
-5. Nxe5     brilliant   +2.3 → +2.3    A brilliant sacrifice! Your queen on d1 can be taken, but taking it would be a mistake for your opponent. It uncovers an attack on the bishop with your queen and wins a bishop and a pawn for a knight.
-5… Bxd1     blunder     +2.3 → +M2     This allows a forced checkmate in 2: 6. Bxf7+ Ke7 7. Nd5#. Best was dxe5, which recaptures the knight and takes space in the center.
+1… e5       best        +0.3 → +0.3    It takes space in the center. The position is balanced.
+2. Nf3      best        +0.3 → +0.3    It attacks the undefended pawn on e5 and develops your knight. The position is balanced.
+2… d6       excellent   +0.3 → +0.4    It defends Black’s pawn on e5. The engine’s top choice was Nc6.
+3. Bc4      excellent   +0.4 → +0.3    It develops your bishop. The engine’s top choice was d4.
+3… Bg4      good        +0.3 → +0.7    It pins the knight to the queen and develops Black’s bishop. Even better was Be7, which develops Black’s bishop.
+4. Nc3      excellent   +0.7 → +0.6    It develops your knight. The engine’s top choice was d4.
+4… g6       mistake     +0.6 → +2.3    This allows Nxe5, a discovered attack on Black’s bishop. Black loses a bishop and a pawn for a knight after 5. Nxe5 dxe5 6. Qxg4. Best was Nf6, which develops Black’s knight.
+5. Nxe5     brilliant   +2.3 → +2.4    A brilliant sacrifice! Your queen on d1 can be taken, but taking it would be a mistake for your opponent. It uncovers an attack on the bishop with your queen and wins a bishop and a pawn for a knight.
+5… Bxd1     blunder     +2.4 → +M2     This allows a forced checkmate in 2: 6. Bxf7+ Ke7 7. Nd5#. Best was dxe5, which recaptures the knight and takes space in the center.
 6. Bxf7+    best        +M2 → +M1      It starts a forced checkmate in 1 and takes a free pawn. You have a forced checkmate.
 6… Ke7      best        +M1 → +M1      The only legal move.
 7. Nd5#     best        +M1 → 1-0      Checkmate!
-accuracy  White 96.4  Black 49.5
+accuracy  White 98.7  Black 50.1
 
 === Blackburne trap ===
-1. e4       best        +0.3 → +0.3    It takes space in the center. The position is balanced.
+1. e4       best        +0.2 → +0.3    It takes space in the center. The position is balanced.
+1… e5       best        +0.3 → +0.2    It takes space in the center. The position is balanced.
+2. Nf3      best        +0.2 → +0.2    It attacks the undefended pawn on e5 and develops your knight. The position is balanced.
+2… Nc6      best        +0.2 → +0.3    It defends Black’s pawn on e5 and develops Black’s knight. The position is balanced.
+3. Bc4      excellent   +0.3 → +0.1    It develops your bishop. The engine’s top choice was d4.
+3… Nd4      inaccuracy  +0.1 → +1.1    This hands White the upper hand. After Nxd4, White is a little better. Best was Bc5, which develops Black’s bishop.
+4. Nxe5     mistake     +1.1 → −0.4    Your opponent answers with Qg5, attacking your knight on e5. You lose a knight for two pawns after 4… Qg5 5. Bxf7+ Kd8 6. O-O Qxe5. Best was Nxd4, which trades pieces.
+4… Qg5      best        −0.4 → −0.6    It wins a knight for a pawn. The position is balanced.
+5. Nxf7     blunder     −0.6 → −4.4    Your pawn on g2 was under attack, and this move doesn’t save it: your opponent takes it with Qxg2, which also attacks your rook on h1. After 5… Qxg2 6. d3 Qxh1+ 7. Kd2 Qxh2, your opponent is clearly better. Best was Bxf7+, which takes the pawn and comes with check.
+5… Qxg2     best        −4.4 → −5.5    It wins a rook and a pawn and moves Black’s queen out of danger. Black is clearly better.
+6. Rf1      inaccuracy  −5.5 → −7.3    Your pawn on e4 was under attack, and this move doesn’t save it: your opponent takes it with Qxe4+. After 6… Qxe4+ 7. Qe2 Nxe2 8. d3 Qxc4 9. dxc4, your opponent is winning. Best was d3, which defends your pawn on e4.
+6… Qxe4+    best        −7.3 → −7.1    It wins a bishop, a knight and a pawn and comes with check. Black is winning.
+7. Be2      blunder     −7.1 → −M1     This allows checkmate in one: Nf3#. Best was Qe2, which pins the queen to the king.
+7… Nf3#     best        −M1 → 0-1      Checkmate!
+accuracy  White 57.2  Black 89.3
+
+=== Beginner game ===
+1. e4       best        +0.2 → +0.3    It takes space in the center. The position is balanced.
 1… e5       best        +0.3 → +0.3    It takes space in the center. The position is balanced.
+2. Qh5      inaccuracy  +0.3 → −0.4    Bringing the queen out this early lets your opponent gain time by attacking it. Best was Nf3, which attacks the undefended pawn on e5 and develops your knight.
+2… Nc6      best        −0.4 → −0.4    It defends Black’s pawn on e5 and develops Black’s knight. The position is balanced.
+3. Bc4      best        −0.4 → −0.3    It threatens checkmate with Qxf7# and develops your bishop. The position is balanced.
+3… g6       best        −0.3 → −0.3    It stops the checkmate threat (Qxf7#) and attacks the undefended queen on h5. The position is balanced.
+4. Qf3      excellent   −0.3 → −0.4    It moves your queen out of danger and threatens checkmate with Qxf7#. The engine’s top choice was Qd1.
+4… Nf6      best        −0.4 → −0.4    It stops the checkmate threat (Qxf7#) and develops Black’s knight. The position is balanced.
+5. Nc3      good        −0.4 → −0.9    It develops your knight. Even better was Ne2, which develops your knight.
+5… Nd4      best        −0.9 → −0.9    It attacks the queen on f3 and puts Black’s knight on a strong square that a pawn protects. Black is a little better.
+6. Qd3      mistake     −0.9 → −1.9    This makes your position worse. After c6, your opponent is a little better. Best was Qd1, which defends your pawn on c2.
+6… d6       miss        −1.9 → −0.4    White’s last move, Qd3, was a mistake, and this move lets White off the hook. White answers with Nge2, attacking Black’s knight on d4. Black loses a pawn after 7. Nge2 Bg7 8. Nxd4 exd4 9. Qxd4. The move was c6, for example 6… c6 7. Bb3 Bg7 8. f4.
+7. Nf3      excellent   −0.4 → −0.3    It attacks the knight on d4 and develops your knight. The engine’s top choice was Nge2.
+7… Bg4      mistake     −0.3 → +1.5    Black’s knight on d4 was attacked more times than it was defended, and this move doesn’t fix that: White starts trading with Nxd4. Black loses a pawn after 8. Nxd4 exd4 9. Qxd4 Bg7 10. f3. Best was Nc6, which moves Black’s knight out of danger.
+8. Nxd4     best        +1.5 → +1.5    It wins a pawn. You are a little better.
+8… exd4     best        +1.5 → +1.4    It recaptures the knight and attacks the knight on c3. White is a little better.
+9. Qxd4     best        +1.4 → +1.4    It recaptures the pawn and saves your knight on c3. You are a little better.
+9… Bg7      best        +1.4 → +1.5    It develops Black’s bishop. White is a little better.
+10. Qd3     inaccuracy  +1.5 → +0.6    This lets your advantage slip away. After O-O, the position is balanced. Best was f3, which attacks the bishop on g4.
+10… O-O     best        +0.6 → +0.8    It gets Black’s king safe and connects Black’s rooks. The position is balanced.
+11. h3      excellent   +0.8 → +0.7    It attacks the bishop on g4. The engine’s top choice was a4.
+11… Be6     good        +0.7 → +1.1    It moves Black’s bishop out of danger. Even better was Bc8, which moves Black’s bishop out of danger.
+12. Bxe6    excellent   +1.1 → +0.9    It trades pieces. The engine’s top choice was O-O.
+12… fxe6    best        +0.9 → +1.0    It recaptures the bishop. White is a little better.
+13. O-O     excellent   +1.0 → +0.8    It gets your king safe and connects your rooks. The engine’s top choice was Qe2.
+13… Nh5     good        +0.8 → +1.4    A reasonable move. Even better was d5, for example 13… d5 14. exd5 exd5 15. Qb5.
+14. Qc4     best        +1.4 → +1.4    It attacks the undefended pawn on e6. You are a little better.
+14… Qh4     inaccuracy  +1.4 → +2.6    Black’s pawn on e6 was under attack, and this move doesn’t save it: White takes it with Qxe6+. Black loses a knight and a pawn after 15. Qxe6+ Kh8 16. d3 Ng3 17. fxg3. Best was Qe7, which defends Black’s pawn on e6.
+15. Qxe6+   best        +2.6 → +3.2    It wins a pawn and comes with check. You are clearly better.
+15… Kh8     good        +3.2 → +3.6    A reasonable move. Even better was Rf7, for example 15… Rf7 16. g3 Qd8 17. d3.
+16. Qg4     best        +3.6 → +3.5    It attacks the undefended queen on h4. You are clearly better.
+16… Qxg4    good        +3.5 → +4.0    It trades pieces. Even better was Qe7, which moves Black’s queen out of danger.
+17. hxg4    best        +4.0 → +4.1    It recaptures the queen and attacks the knight on h5. You are clearly better.
+17… Bxc3    inaccuracy  +4.1 → +5.2    This makes Black’s position worse. After bxc3, White is clearly better. Best was Nf4, which moves Black’s knight out of danger.
+18. dxc3    excellent   +5.2 → +4.7    It recaptures the bishop. The engine’s top choice was bxc3.
+18… Nf6     excellent   +4.7 → +4.5    It moves Black’s knight out of danger. The engine’s top choice was Nf4.
+19. f3      best        +4.5 → +4.6    It defends your pawn on e4. You are clearly better.
+19… Nxg4    good        +4.6 → +5.3    It takes the pawn. Even better was Nd7, for example 19… Nd7 20. b3 Rf7 21. a4.
+20. fxg4    best        +5.3 → +5.2    It wins a knight for a pawn. You are clearly better.
+20… Rxf1+   best        +5.2 → +5.2    It trades pieces and comes with check. White is clearly better.
+21. Kxf1    best        +5.2 → +5.1    It recaptures the rook. You are clearly better.
+accuracy  White 92.1  Black 82.4
+
+=== Fried liver ===
+1. e4       best        +0.3 → +0.2    It takes space in the center. The position is balanced.
+1… e5       best        +0.2 → +0.3    It takes space in the center. The position is balanced.
 2. Nf3      best        +0.3 → +0.3    It attacks the undefended pawn on e5 and develops your knight. The position is balanced.
 2… Nc6      best        +0.3 → +0.3    It defends Black’s pawn on e5 and develops Black’s knight. The position is balanced.
 3. Bc4      excellent   +0.3 → +0.1    It develops your bishop. The engine’s top choice was d4.
-3… Nd4      inaccuracy  +0.1 → +1.1    This hands White the upper hand. After Nxd4, White is a little better. Best was Nf6, which attacks the undefended pawn on e4 and develops Black’s knight.
-4. Nxe5     mistake     +1.1 → −0.5    Your opponent answers with Qg5, attacking your knight on e5. You lose a knight for two pawns after 4… Qg5 5. Bxf7+ Kd8 6. O-O Qxe5. Best was Nxd4, which trades pieces.
-4… Qg5      best        −0.5 → −0.5    It wins a knight for a pawn. The position is balanced.
-5. Nxf7     blunder     −0.5 → −4.5    Your pawn on g2 was under attack, and this move doesn’t save it: your opponent takes it with Qxg2, which also attacks your rook on h1. After 5… Qxg2 6. d3 Qxh1+ 7. Kd2 Qxh2 8. Nxh8, your opponent is clearly better. Best was Bxf7+, which takes the pawn and comes with check.
-5… Qxg2     best        −4.5 → −5.0    It wins a rook and a pawn and moves Black’s queen out of danger. Black is clearly better.
-6. Rf1      inaccuracy  −5.0 → −6.8    Your pawn on e4 was under attack, and this move doesn’t save it: your opponent takes it with Qxe4+. After 6… Qxe4+ 7. Qe2 Nxe2 8. d3 Qxc4 9. dxc4, your opponent is winning. Best was d3, which defends your pawn on e4.
-6… Qxe4+    best        −6.8 → −6.8    It wins a bishop, a knight and a pawn and comes with check. Black is winning.
-7. Be2      blunder     −6.8 → −M1     This allows checkmate in one: Nf3#. Best was Qe2, which pins the queen to the king.
-7… Nf3#     best        −M1 → 0-1      Checkmate!
-accuracy  White 55.6  Black 87.9
-
-=== Beginner game ===
-1. e4       best        +0.3 → +0.3    It takes space in the center. The position is balanced.
-1… e5       best        +0.3 → +0.3    It takes space in the center. The position is balanced.
-2. Qh5      inaccuracy  +0.3 → −0.3    Bringing the queen out this early lets your opponent gain time by attacking it. Best was Nf3, which attacks the undefended pawn on e5 and develops your knight.
-2… Nc6      best        −0.3 → −0.3    It defends Black’s pawn on e5 and develops Black’s knight. The position is balanced.
-3. Bc4      best        −0.3 → −0.3    It threatens checkmate with Qxf7# and develops your bishop. The position is balanced.
-3… g6       best        −0.3 → −0.3    It stops the checkmate threat (Qxf7#) and attacks the undefended queen on h5. The position is balanced.
-4. Qf3      best        −0.3 → −0.3    It moves your queen out of danger and threatens checkmate with Qxf7#. The position is balanced.
-4… Nf6      best        −0.3 → −0.4    It stops the checkmate threat (Qxf7#) and develops Black’s knight. The position is balanced.
-5. Nc3      inaccuracy  −0.4 → −1.1    This hands your opponent the upper hand. After Nd4, attacking your queen on f3, your opponent is a little better. Best was Ne2, which develops your knight.
-5… Nd4      best        −1.1 → −1.1    It attacks the queen on f3 and puts Black’s knight on a strong square that a pawn protects. Black is a little better.
-6. Qd3      inaccuracy  −1.1 → −2.1    This makes your position worse. After c6, your opponent is a little better. Best was Qd1, which defends your pawn on c2.
-6… d6       mistake     −2.1 → −0.2    White answers with Nf3, attacking Black’s knight on d4. Black loses a pawn after 7. Nf3 Bg7 8. Nxd4 exd4 9. Qxd4. Best was c6, for example 6… c6 7. Nge2 d5 8. Bb3.
-7. Nf3      best        −0.2 → −0.3    It attacks the knight on d4 and develops your knight. The position is balanced.
-7… Bg4      mistake     −0.3 → +1.4    Black’s knight on d4 was attacked more times than it was defended, and this move doesn’t fix that: White starts trading with Nxd4. Black loses a pawn after 8. Nxd4 exd4 9. Qxd4 Bg7 10. f3 Be6 11. Bxe6 fxe6. Best was Bg7, which develops Black’s bishop.
-8. Nxd4     best        +1.4 → +1.6    It wins a pawn. You are a little better.
-8… exd4     best        +1.6 → +1.4    It recaptures the knight and attacks the knight on c3. White is a little better.
-9. Qxd4     best        +1.4 → +1.4    It recaptures the pawn and saves your knight on c3. You are a little better.
-9… Bg7      excellent   +1.4 → +1.4    It develops Black’s bishop. The engine’s top choice was Bc8.
-10. Qd3     inaccuracy  +1.4 → +0.8    This lets your advantage slip away. After c6, the position is balanced. Best was f3, which attacks the bishop on g4.
-10… O-O     excellent   +0.8 → +0.8    It gets Black’s king safe and connects Black’s rooks. The engine’s top choice was c6.
-11. h3      best        +0.8 → +0.8    It attacks the bishop on g4. You are a little better.
-11… Be6     excellent   +0.8 → +1.0    It moves Black’s bishop out of danger. The engine’s top choice was Bc8.
-12. Bxe6    excellent   +1.0 → +0.9    It trades pieces. The engine’s top choice was O-O.
-12… fxe6    best        +0.9 → +1.0    It recaptures the bishop. White is a little better.
-13. O-O     excellent   +1.0 → +0.9    It gets your king safe and connects your rooks. The engine’s top choice was Qe2.
-13… Nh5     excellent   +0.9 → +1.4    Almost as strong as the engine’s top choice. The engine’s top choice was d5.
-14. Qc4     best        +1.4 → +1.3    It attacks the undefended pawn on e6. You are a little better.
-14… Qh4     mistake     +1.3 → +3.1    Black’s pawn on e6 was under attack, and this move doesn’t save it: White takes it with Qxe6+. Black loses a pawn. Best was Nf4, which defends Black’s pawn on e6.
-15. Qxe6+   best        +3.1 → +3.4    It wins a pawn and comes with check. You are clearly better.
-15… Kh8     excellent   +3.4 → +3.7    Almost as strong as the engine’s top choice. The engine’s top choice was Rf7.
-16. Qg4     best        +3.7 → +3.6    It attacks the undefended queen on h4. You are clearly better.
-16… Qxg4    good        +3.6 → +4.2    It trades pieces. Even better was Qe7, which moves Black’s queen out of danger.
-17. hxg4    best        +4.2 → +3.7    It recaptures the queen and attacks the knight on h5. You are clearly better.
-17… Bxc3    inaccuracy  +3.7 → +5.2    This makes Black’s position worse. After bxc3, White is clearly better. Best was Nf6, which moves Black’s knight out of danger.
-18. dxc3    excellent   +5.2 → +4.9    It recaptures the bishop. The engine’s top choice was bxc3.
-18… Nf6     best        +4.9 → +4.9    It moves Black’s knight out of danger. White is clearly better.
-19. f3      best        +4.9 → +4.9    It defends your pawn on e4. You are clearly better.
-19… Nxg4    good        +4.9 → +5.4    It takes the pawn. Even better was Rae8, which puts Black’s rook on the half-open file.
-20. fxg4    best        +5.4 → +5.3    It wins a knight for a pawn. You are clearly better.
-20… Rxf1+   best        +5.3 → +5.1    It trades pieces and comes with check. White is clearly better.
-21. Kxf1    best        +5.1 → +5.0    It recaptures the rook. You are clearly better.
-accuracy  White 92.7  Black 80.6
-
-=== Fried liver ===
-1. e4       excellent   +0.3 → +0.3    It takes space in the center. The engine’s top choice was d4.
-1… e5       best        +0.3 → +0.3    It takes space in the center. The position is balanced.
-2. Nf3      best        +0.3 → +0.3    It attacks the undefended pawn on e5 and develops your knight. The position is balanced.
-2… Nc6      best        +0.3 → +0.3    It defends Black’s pawn on e5 and develops Black’s knight. The position is balanced.
-3. Bc4      excellent   +0.3 → +0.2    It develops your bishop. The engine’s top choice was Bb5.
-3… Nf6      best        +0.2 → +0.3    It attacks the undefended pawn on e4 and develops Black’s knight. The position is balanced.
-4. Ng5      excellent   +0.3 → +0.1    It defends your pawn on e4. The engine’s top choice was d3.
-4… d5       best        +0.1 → 0.0     It defends Black’s pawn on f7 and attacks the undefended bishop on c4. The position is balanced.
-5. exd5     best        0.0 → −0.3     It wins a pawn and saves your bishop on c4. The position is balanced.
-5… Nxd5     mistake     −0.3 → +1.3    This hands White the upper hand. After Nxf7, attacking Black’s queen on d8, White is a little better. Best was Na5, which moves Black’s knight out of danger and attacks the undefended bishop on c4.
-6. Nxf7     brilliant   +1.3 → +1.3    A brilliant sacrifice! Your knight on f7 can be taken, but after 6… Kxf7 7. Qf3+ Ke6 8. Nc3 it pays off. It takes the pawn and attacks the queen on d8.
-6… Kxf7     best        +1.3 → +1.3    It wins a knight for a pawn and saves Black’s queen on d8. White is a little better.
-7. Qf3+     great       +1.3 → +1.3    The only good move here. Every other move would lose. It gives check.
-7… Ke6      best        +1.3 → +1.3    The strongest move here. White is a little better.
+3… Nf6      excellent   +0.1 → +0.1    It attacks the undefended pawn on e4 and develops Black’s knight. The engine’s top choice was Bc5.
+4. Ng5      excellent   +0.1 → −0.0    It defends your pawn on e4. The engine’s top choice was d4.
+4… d5       best        −0.0 → −0.0    It defends Black’s pawn on f7 and attacks the undefended bishop on c4. The position is balanced.
+5. exd5     best        −0.0 → −0.0    It wins a pawn and saves your bishop on c4. The position is balanced.
+5… Nxd5     mistake     −0.0 → +1.2    This hands White the upper hand. After Nxf7, attacking Black’s queen on d8, White is a little better. Best was Na5, which moves Black’s knight out of danger and attacks the undefended bishop on c4.
+6. Nxf7     best        +1.2 → +1.1    It takes the pawn and attacks the queen on d8. You are a little better.
+6… Kxf7     best        +1.1 → +1.2    It wins a knight for a pawn and saves Black’s queen on d8. White is a little better.
+7. Qf3+     great       +1.2 → +1.2    The only good move here. Every other move would lose. It gives check.
+7… Ke6      best        +1.2 → +1.3    The strongest move here. White is a little better.
 8. Nc3      great       +1.3 → +1.3    The only good move here. Other moves would make things clearly worse. It attacks the knight on d5 and develops your knight.
 8… Nb4      best        +1.3 → +1.2    It saves Black’s knight on d5. White is a little better.
-9. a3       mistake     +1.2 → −0.4    Your pawn on c2 was under attack, and this move doesn’t save it: your opponent takes it with Nxc2+. You lose a rook and a pawn for a knight after 9… Nxc2+ 10. Kd1 Nxa1 11. Bxd5+. Best was O-O, which gets your king safe and connects your rooks.
-9… Nxc2+    best        −0.4 → −0.9    It forks the king and rook with check and wins a rook and a pawn for a knight. Black is a little better.
-10. Kd1     best        −0.9 → −0.5    It attacks the undefended knight on c2. The position is balanced.
-10… Nxa1    best        −0.5 → −0.5    It wins the exchange (a rook for a knight) and moves Black’s knight out of danger. The position is balanced.
-11. Nxd5    best        −0.5 → −1.1    It wins a knight and a pawn. Your opponent is a little better.
-11… Qh4     best        −1.1 → −1.5    It attacks the undefended bishop on c4. Black is a little better.
-12. Nxc7+   inaccuracy  −1.5 → −2.2    This makes your position worse. After Kd7, attacking your knight on c7, your opponent is a little better. Best was d3, which saves your bishop on c4.
-12… Kd7     best        −2.2 → −2.1    It attacks the undefended bishop on c4. Black is a little better.
-13. Qf7+    best        −2.1 → −2.0    It wins a rook and comes with check. Your opponent is a little better.
-13… Qe7     best        −2.0 → −2.2    It attacks the undefended knight on c7. Black is a little better.
-14. Nxa8    excellent   −2.2 → −2.2    It wins a rook and moves your knight out of danger. The engine’s top choice was Qxe7+.
-14… Qxf7    best        −2.2 → −2.2    It wins a pawn. Black is a little better.
-15. Bxf7    best        −2.2 → −2.2    It recaptures the queen. Your opponent is a little better.
-accuracy  White 87.0  Black 86.9
+9. a3       mistake     +1.2 → −0.7    Your pawn on c2 was under attack, and this move doesn’t save it: your opponent takes it with Nxc2+. You lose a rook and a pawn for a knight after 9… Nxc2+ 10. Kd1 Nxa1 11. Nxd5. Best was d4, which takes space in the center.
+9… Nxc2+    best        −0.7 → −0.7    It forks the king and rook with check and wins a rook and a pawn for a knight. The position is balanced.
+10. Kd1     best        −0.7 → −0.6    It attacks the undefended knight on c2. The position is balanced.
+10… Nxa1    best        −0.6 → −1.6    It wins a rook for a knight and a pawn and moves Black’s knight out of danger. Black is a little better.
+11. Nxd5    best        −1.6 → −1.5    It wins a knight and a pawn. Your opponent is a little better.
+11… Qh4     best        −1.5 → −1.3    It attacks the undefended bishop on c4. Black is a little better.
+12. Nxc7+   inaccuracy  −1.3 → −1.9    This makes your position worse. After Kd7, attacking your knight on c7, your opponent is a little better. Best was d3, which saves your bishop on c4.
+12… Kd7     best        −1.9 → −1.9    It attacks the undefended bishop on c4. Black is a little better.
+13. Qf7+    best        −1.9 → −1.9    It wins a rook and comes with check. Your opponent is a little better.
+13… Qe7     best        −1.9 → −1.9    It attacks the undefended knight on c7. Black is a little better.
+14. Nxa8    best        −1.9 → −2.0    It wins a rook and moves your knight out of danger. Your opponent is a little better.
+14… Qxf7    best        −2.0 → −1.9    It wins a pawn. Black is a little better.
+15. Bxf7    best        −1.9 → −1.9    It recaptures the queen. Your opponent is a little better.
+accuracy  White 81.6  Black 91.3
 
 === Ruy Lopez (clean) ===
 1. e4       best        +0.3 → +0.3    It takes space in the center. The position is balanced.
-1… e5       excellent   +0.3 → +0.3    It takes space in the center. The engine’s top choice was e6.
+1… e5       best        +0.3 → +0.3    It takes space in the center. The position is balanced.
 2. Nf3      best        +0.3 → +0.3    It attacks the undefended pawn on e5 and develops your knight. The position is balanced.
 2… Nc6      best        +0.3 → +0.3    It defends Black’s pawn on e5 and develops Black’s knight. The position is balanced.
 3. Bb5      best        +0.3 → +0.3    It develops your bishop. The position is balanced.
 3… a6       best        +0.3 → +0.3    It attacks the undefended bishop on b5. The position is balanced.
-4. Ba4      best        +0.3 → +0.3    It moves your bishop out of danger. The position is balanced.
-4… Nf6      best        +0.3 → +0.3    It attacks the undefended pawn on e4 and develops Black’s knight. The position is balanced.
-5. O-O      best        +0.3 → +0.4    It gets your king safe and connects your rooks. The position is balanced.
-5… Be7      best        +0.4 → +0.4    It develops Black’s bishop. The position is balanced.
-6. Re1      best        +0.4 → +0.4    It defends your pawn on e4. The position is balanced.
-6… b5       best        +0.4 → +0.4    It attacks the undefended bishop on a4. The position is balanced.
-7. Bb3      best        +0.4 → +0.3    It moves your bishop out of danger. The position is balanced.
-7… d6       best        +0.3 → +0.5    The strongest move here. The position is balanced.
-8. c3       best        +0.5 → +0.4    The strongest move here. The position is balanced.
-8… O-O      excellent   +0.4 → +0.4    It gets Black’s king safe and connects Black’s rooks. The engine’s top choice was Bg4.
-9. h3       best        +0.4 → +0.4    The strongest move here. The position is balanced.
+4. Ba4      best        +0.3 → +0.4    It moves your bishop out of danger. The position is balanced.
+4… Nf6      best        +0.4 → +0.4    It attacks the undefended pawn on e4 and develops Black’s knight. The position is balanced.
+5. O-O      best        +0.4 → +0.2    It gets your king safe and connects your rooks. The position is balanced.
+5… Be7      excellent   +0.2 → +0.3    It develops Black’s bishop. The engine’s top choice was Nxe4.
+6. Re1      best        +0.3 → +0.5    It defends your pawn on e4. The position is balanced.
+6… b5       best        +0.5 → +0.4    It attacks the undefended bishop on a4. The position is balanced.
+7. Bb3      best        +0.4 → +0.4    It moves your bishop out of danger. The position is balanced.
+7… d6       excellent   +0.4 → +0.4    Almost as strong as the engine’s top choice. The engine’s top choice was O-O.
+8. c3       best        +0.4 → +0.4    The strongest move here. The position is balanced.
+8… O-O      best        +0.4 → +0.5    It gets Black’s king safe and connects Black’s rooks. The position is balanced.
+9. h3       best        +0.5 → +0.4    The strongest move here. The position is balanced.
 9… Na5      excellent   +0.4 → +0.5    Almost as strong as the engine’s top choice. The engine’s top choice was Be6.
-10. Bc2     best        +0.5 → +0.6    The strongest move here. The position is balanced.
-10… c5      best        +0.6 → +0.6    The strongest move here. The position is balanced.
-11. d4      best        +0.6 → +0.6    It attacks the pawn on e5 and takes space in the center. The position is balanced.
-11… Qc7     best        +0.6 → +0.5    It defends Black’s pawn on e5. The position is balanced.
-accuracy  White 100.0  Black 99.6
+10. Bc2     best        +0.5 → +0.5    The strongest move here. The position is balanced.
+10… c5      best        +0.5 → +0.4    The strongest move here. The position is balanced.
+11. d4      best        +0.4 → +0.6    It attacks the pawn on e5 and takes space in the center. The position is balanced.
+11… Qc7     excellent   +0.6 → +0.6    It defends Black’s pawn on e5. The engine’s top choice was exd4.
+accuracy  White 100.0  Black 99.4

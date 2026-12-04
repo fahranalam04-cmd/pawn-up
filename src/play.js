@@ -524,7 +524,7 @@
       const o = cur.opt;
       worker.postMessage('setoption name MultiPV value ' + (o.multipv || 1));
       worker.postMessage('position fen ' + cur.fen);
-      worker.postMessage('go depth ' + (o.depth || 12) + (o.movetime ? ' movetime ' + o.movetime : ''));
+      worker.postMessage('go depth ' + (o.depth || 12) + (o.movetime ? ' movetime ' + o.movetime : '') + (o.searchmoves ? ' searchmoves ' + o.searchmoves : ''));
     }
     return {
       analyse(fen, opt) { return new Promise((resolve) => { queue.push({ fen, opt: opt || {}, resolve, lines: [] }); pump(); }); },
@@ -543,24 +543,44 @@
   const { wpW, wpFor, mateFor, evText, cpScore, terminalEval, parseB, numbered, whoFor, goodPoints, standing, joinPts } = Coach;
 
   // One shared analysis per position, used by the coach, the eval bar and Game Review:
-  // { e, pv, lines: [{ u, e, pv }] } with scores from White's point of view, best line first.
-  const DEPTH = 14;
+  // { e, pv, lines: [{ u, e, pv, d }] } with scores from White's point of view, best line first, d = depth reached.
+  // Every search goes to the full depth: the time cap is only a safety net for a very slow PC (v23 capped at 2.5 s,
+  // so on a busy PC the depth, and with it the move labels, changed from move to move).
+  // The coach's settings are mirrored by src/tools/sf-page.js for the classify bench: keep them in sync.
+  const DEPTH = 14, CAP_MS = 8000;
   const cache = new Map();
+  const toLine = (l) => ({ u: l.pv[0], e: l.mate !== undefined ? { mate: l.mate } : { cp: l.cp }, pv: l.pv.slice(0, 12), d: l.depth });
+  function remember(key, p) {
+    cache.set(key, p);
+    if (cache.size > 400) cache.delete(cache.keys().next().value);
+    return p;
+  }
   function analysis(fen, tag) {
     if (cache.has(fen)) return cache.get(fen);
     const t = terminalEval(new Chess(fen));
     const p = t ? Promise.resolve({ e: t, pv: [], lines: [], terminal: true })
-      : Engine.analyse(fen, { depth: DEPTH, multipv: 3, movetime: 2500, tag: tag || 'coach' }).then((r) => {
+      : Engine.analyse(fen, { depth: DEPTH, multipv: 3, movetime: CAP_MS, tag: tag || 'coach' }).then((r) => {
         if (!r || !r.lines.length) { cache.delete(fen); return null; }
-        const lines = r.lines.map((l) => ({ u: l.pv[0], e: l.mate !== undefined ? { mate: l.mate } : { cp: l.cp }, pv: l.pv.slice(0, 12) }));
+        const lines = r.lines.map(toLine);
         return { e: lines[0].e, pv: lines[0].pv, lines };
       });
-    cache.set(fen, p);
-    if (cache.size > 400) cache.delete(cache.keys().next().value);
-    return p;
+    return remember(fen, p);
+  }
+  // The played move's own score, searched from the position before it with only that move allowed, at the same
+  // depth as A: so "how much worse than the best move" compares two scores from one kind of search. Not needed
+  // (null) when A's top lines already include the move. -> { u, e, pv, d } or null
+  function scoreMove(fen, u, A, tag) {
+    if (!A || A.terminal || (A.lines && A.lines.some((l) => l.u === u))) return Promise.resolve(null);
+    const key = 'move ' + fen + ' ' + u;
+    if (cache.has(key)) return cache.get(key);
+    const p = Engine.analyse(fen, { depth: DEPTH, multipv: 1, movetime: CAP_MS, searchmoves: u, tag: tag || 'coach' }).then((r) => {
+      if (!r || !r.lines.length) { cache.delete(key); return null; }
+      return toLine(r.lines[0]);
+    });
+    return remember(key, p);
   }
   // smaller copy for saving in localStorage
-  const slim = (a) => ({ e: a.e, pv: a.pv.slice(0, 10), lines: a.lines.map((l) => ({ u: l.u, e: l.e, pv: l.pv.slice(0, 8) })), terminal: a.terminal || undefined });
+  const slim = (a) => ({ e: a.e, pv: a.pv.slice(0, 10), lines: a.lines.map((l) => ({ u: l.u, e: l.e, pv: l.pv.slice(0, 8), d: l.d })), terminal: a.terminal || undefined });
 
   // ---------- board ----------
   const Board = window.PU.Board;
@@ -1070,10 +1090,14 @@
   // rate move i of the current game (needs the analyses before and after it); remembers the result
   async function rateMove(i) {
     if (G.cls[i]) return G.cls[i];
+    const g0 = G, fen0 = G.fens[i], u0 = G.moves[i];
     const [A, B] = await Promise.all([analysis(G.fens[i]), analysis(G.fens[i + 1])]);
     if (!A || !B) return null;
+    // the played move scored in the same kind of search as the best move (when A's top lines don't include it)
+    const P = await scoreMove(fen0, u0, A);
+    if (G !== g0 || G.fens[i] !== fen0 || G.moves[i] !== u0) return null;   // new game or take-back meanwhile
     const prev = i > 0 ? G.cls[i - 1] || null : null;
-    const c = Coach.classify({ fen: G.fens[i], u: G.moves[i], A, B, prev, inBook: inBookAt(G.fens, i) });
+    const c = Coach.classify({ fen: G.fens[i], u: G.moves[i], A, B, P, prev, inBook: inBookAt(G.fens, i) });
     const m = new Chess(G.fens[i]).move(mv(G.moves[i]));
     Object.assign(c, { san: m.san, to: m.to, captured: m.captured || null, A, B });
     G.cls[i] = c;
@@ -1242,8 +1266,9 @@
     Engine.boot();
     const { fens, sans } = reviewMeta(rec);
     // analyses saved by older versions (Stockfish 10, one line) are redone with the new engine
-    const saved = rec.an && rec.anV === 2 && rec.an.length === fens.length ? rec.an : null;
-    R = { rec, fens, sans, an: saved, ply: 0, retry: null };
+    // v3: full-depth searches plus the played moves' own scores (rec.pm); older saved analyses are redone
+    const saved = rec.an && rec.anV === 3 && rec.an.length === fens.length && rec.pm ? rec.an : null;
+    R = { rec, fens, sans, an: saved, pm: saved ? rec.pm : null, ply: 0, retry: null };
     pBoard.flip = rec.you === 'b';
     pBoard.arrows = []; pBoard.badge = null; pBoard.hints = []; pBoard.premove = null; pBoard.clearAnno();
     pBoard.set(new Chess(fens[0]), null);
@@ -1262,11 +1287,20 @@
         an.push(slim(a));
         $('rvBar').style.width = Math.round(((i + 1) / fens.length) * 100) + '%';
       }
-      R.an = an;
-      rec.an = an; rec.anV = 2;
+      // moves the engine's top lines didn't include get their own score at the same depth
+      const pm = [];
+      for (let i = 0; i < rec.moves.length; i++) {
+        const need = !an[i].terminal && !an[i].lines.some((l) => l.u === rec.moves[i]);
+        if (need) $('rvProgressText').textContent = 'Checking move ' + (i + 1) + ' of ' + rec.moves.length + '…';
+        const p = need ? await scoreMove(fens[i], rec.moves[i], an[i], 'review') : null;
+        if (token !== reviewToken) return;
+        pm.push(p ? { u: p.u, e: p.e, d: p.d } : null);
+      }
+      R.an = an; R.pm = pm;
+      rec.an = an; rec.pm = pm; rec.anV = 3;
       const games = store.get('pawnup.games', []);
       const k = games.findIndex((r) => r.id === rec.id);
-      if (k >= 0) { games[k].an = an; games[k].anV = 2; store.set('pawnup.games', games); }
+      if (k >= 0) { games[k].an = an; games[k].pm = pm; games[k].anV = 3; store.set('pawnup.games', games); }
     }
     computeReview();
     $('rvProgressCard').hidden = true;
@@ -1289,7 +1323,7 @@
     let inBook = true, prev = null, ph = 'open';
     for (let i = 0; i < rec.moves.length; i++) {
       inBook = inBook && !!bookEntry(fens[i + 1]);
-      const c = Coach.classify({ fen: fens[i], u: rec.moves[i], A: an[i], B: an[i + 1], prev, inBook });
+      const c = Coach.classify({ fen: fens[i], u: rec.moves[i], A: an[i], B: an[i + 1], P: R.pm ? R.pm[i] : null, prev, inBook });
       const m = new Chess(fens[i]).move(mv(rec.moves[i]));
       Object.assign(c, { san: m.san, to: m.to, captured: m.captured || null });
       R.cls.push(c);
@@ -1453,10 +1487,11 @@
     const A = R.an[r.i];
     setRvCoach(null, 'Checking ' + m.san + '…', '', UI.chart);
     const B = await analysis(g.fen(), 'review');
+    const P = B ? await scoreMove(fen, uciOf(m), A, 'review') : null;
     if (!R || R.retry !== r) return;
     if (!B) { r.done = false; return; }
     const inBook = R.fens.slice(1, r.i + 1).every((f) => bookEntry(f)) && !!bookEntry(g.fen());
-    const c = Coach.classify({ fen, u: uciOf(m), A, B, prev: R.cls[r.i - 1] || null, inBook });
+    const c = Coach.classify({ fen, u: uciOf(m), A, B, P, prev: R.cls[r.i - 1] || null, inBook });
     pBoard.badge = { sq: m.to, cls: c.cls }; pBoard.render();
     const ok = GOODISH.includes(c.cls);
     const x = Coach.explain({ fen, u: uciOf(m), A, B, cls: c.cls, isYou: true, prev: R.cls[r.i - 1] || null, bookName: inBook ? openingName(R.fens.slice(0, r.i + 1).concat([g.fen()])) : null });

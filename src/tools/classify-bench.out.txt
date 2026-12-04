@@ -1,0 +1,89 @@
+classify-bench  coach=src/coach.js  inputs=page  engine depth 14 multipv 3 movetime 8000
+puzzles 150, games 8, new engine searches 0, total 132s
+
+Label counts (rows = what the move objectively is)
+group                    brilli  great   best excell   good inaccu mistak   miss blunde   total
+puzzle setup (error)          0      0      4      0      0      0      0      1    145     150
+puzzle solver (sac tag)      46     56     64      1      0      0      0      0      0     167
+puzzle opp reply              0      0    198     24     14      4      1      0      0     241
+puzzle solver (other)         2     92    130      0      0      0      0      0      0     224
+beginner games                0      0    231    150     79     40     18      4     21     543
+cases: real sac/great         3      0      0      0      0      0      0      0      0       3
+cases: traps                  0      0      8      2      2      0      0      0      1      13
+
+a. solver moves rated inaccuracy/mistake/miss/blunder: 0/391 (0.0%), rated "good": 0
+b. setup moves rated mistake/blunder/miss: 146/150 (97.3%)
+   first solver move brilliant: sacrifice-tagged 39/60, untagged 1/90
+c. hand-made cases passed: 16/16
+   ok   Legal mate: Nxe5 leaves the queen                   Nxe5    brilliant  want brilliant
+   ok   back-rank Qe8+ queen sac, mate next (puzzle 0ezOU)  Qe8+    brilliant  want brilliant
+   ok   rook sac Rxg6+ (puzzle Xv4Cr)                       Rxg6+   brilliant  want brilliant
+   ok   already-hanging knight moves, counter-hit (puzzle eOLS2)Nd7     excellent  not brilliant
+   ok   queen "hangs" but is traded back (puzzle 3edES)     Nxe4    best       not brilliant
+   ok   x-ray defended Qxe7 (puzzle Ztw7v)                  Qxe7    best       not brilliant
+   ok   Fried liver: Qe7 blocks check, rook a8 lost anyway  Qe7     best       not brilliant
+   ok   promotion e8=Q+ Rxe8 Rxe8#                          e8=Q+   best       not brilliant
+   ok   simple recapture Qxd5                               Qxd5    best       not brilliant/great
+   ok   even trade Nxd4 Nxd4 (recapture)                    Qxd4    best       not brilliant
+   ok   lost position, Nh3 allows mate in 2 (beginner game 6)Nh3     blunder    want blunder
+   ok   won game (+7), Bf5 left en prise (beginner game)    Bf5     good       not brilliant
+   ok   won game (+7), Ba3 offered (beginner game)          Ba3     excellent  not brilliant
+   ok   won game (+6), Nd4 into a pawn (beginner game)      Nd4     good       not brilliant
+   ok   won game (+5.5), Nxa2+ trade (beginner game)        Nxa2+   best       not brilliant
+   ok   won game (+6), Na2+ check (beginner game)           Na2+    best       not brilliant
+
+setup failures (4):
+  ai1Tk r412 #0 Re1 [backRankMate endgame hangingPiece mateIn1 queenRookEndgame] -> best loss 0.000 wp 0.00>0.00
+  R9CuJ r659 #0 Rxg6+ [endgame pin rookEndgame] -> best loss 0.000 wp 0.32>0.32
+  ZM76S r1608 #0 Qxg2 [quietMove] -> best loss 0.000 wp 0.40>0.40
+  BkNup r1709 #0 Rbd8 [endgame mateIn2 operaMate] -> best loss 0.000 wp 0.00>0.00
+
+puzzle brilliants:
+  pA3Or r610 #1 Qe1+ [backRankMate mateIn2 sacrifice]  1r4k1/B4p1p/3pr1p1/1p1Nq3/8/PQ6/5PPP/3R2K1 b - - 0 25 e5e1
+  83jJl r649 #3 Qf1+ [backRankMate endgame mateIn3 sacrifice]  5rk1/2Q5/1Rp1p2p/p5p1/3P4/4P3/P4qPP/R6K b - - 1 27 f2f1
+  0ezOU r574 #1 Qe8+ [backRankMate endgame mateIn2 sacrifice]  2r3k1/p4ppb/5q1p/2p1Q3/6P1/1P4BP/P3R2K/8 w - - 0 37 e5e8
+  Kr7cF r493 #1 Rf8+ [backRankMate mateIn3 sacrifice]  1k6/ppp5/5R1B/1qb5/4P1r1/3P4/PPn4P/5R1K w - - 0 25 f6f8
+  ncHby r602 #1 Qd1+ [backRankMate mateIn3 sacrifice]  3r2k1/1p1q1pp1/p4n1p/1b3N2/5Q2/2N1R3/PP3PPP/6K1 b - - 7 23 d7d1
+  yLVK2 r627 #1 Qc1+ [backRankMate endgame mateIn2 sacrifice]  2r5/7k/pP5p/P1qPQ3/4P2p/8/6PP/R6K b - - 2 33 c5c1
+  HOSav r696 #1 Rxg3 [sacrifice]  6rk/1p4q1/1bpp2r1/4pp1p/1PP4P/4P1P1/3Q1PBK/1R4R1 b - - 0 29 g6g3
+  WXHu0 r500 #1 Rxh6 [sacrifice]  r3r1k1/ppp2pp1/5q1p/3p1Pn1/6PR/P2PP2R/1P4P1/2KN3Q w - - 1 26 h4h6
+  jQrXW r620 #1 Qe8+ [endgame mateIn3 operaMate sacrifice]  6k1/3b1rpq/p7/P1Bp4/6P1/1p5P/4Q3/4R1K1 w - - 0 41 e2e8
+  sOjRs r563 #1 Qxh5+ [endgame exposedKing kingsideAttack mateIn3 sacrifice]  3r1qrk/5p2/p3pPp1/7p/1ppPP2Q/P6R/1P4PP/3R2K1 w - h6 0 31 h4h5
+  mmLDy r613 #3 Qf1+ [backRankMate endgame mateIn3]  5rk1/p5p1/2Q1p2p/8/8/8/PPP2qPP/R6K b - - 1 23 f2f1
+  b2Au5 r959 #1 Rg1+ [endgame sacrifice]  3b2k1/2p2R2/4R1K1/4P3/1pP4p/1P1rB2P/P7/4r3 b - - 4 37 e1g1
+  5B2UY r997 #1 Rxg3+ [kingsideAttack sacrifice]  6rk/pp4r1/2b1p2p/2P2p2/5Q2/P1PB1PPq/5R1P/R5K1 b - - 4 27 g7g3
+  7nJk3 r924 #3 Qf1+ [backRankMate mateIn3 sacrifice]  2r2r2/3RQ1pk/7p/4N3/3N4/4P3/5qPP/3R3K b - - 1 33 f2f1
+  YCbuV r924 #1 Rh2+ [sacrifice skewer]  1k5r/1pp2p2/p2p4/3PpR2/1P2P1N1/q1P3Pr/P1Q2K2/R7 b - - 4 30 h3h2
+  iDA3n r872 #1 cxb4 [bishopEndgame endgame sacrifice]  8/5k1p/pb4p1/2pPpp2/1PP5/5P2/5BPP/5K2 b - b3 0 33 c5b4
+  JCNPQ r966 #1 Bxf7+ [advancedPawn attraction endgame exposedKing sacrifice]  8/5p2/2pp1Pk1/1p4Pr/1P1p4/1BnP4/1KP5/6R1 w - - 5 37 b3f7
+  zLmYx r983 #3 Qf1+ [backRankMate endgame mateIn3 sacrifice]  5rk1/3n2p1/1p1Q3p/8/1P1Bp3/P3P3/5qPP/R6K b - - 5 31 f2f1
+  wmn3d r970 #1 Rf2+ [attraction sacrifice]  6k1/4pr1p/p5p1/1p2p1P1/5r2/3P3Q/P1qBK2R/2R5 b - - 1 29 f4f2
+  Gvxgh r986 #1 Qe8+ [backRankMate endgame mateIn2 sacrifice]  3r3k/p3Q1pp/2p2p2/2P5/8/7P/3q2P1/4R2K w - - 3 35 e7e8
+  c9zww r1154 #1 Nxf6+ [kingsideAttack sacrifice]  r3r1k1/p1pN2p1/bp2pp1p/8/2PPQ3/q1P5/P4PPP/3R1RK1 w - - 2 20 d7f6
+  eX02d r1217 #1 Rxd3 [endgame sacrifice]  3rr1k1/p4pp1/2p1b2p/8/2P5/1P1BR3/P2P1PPP/1R4K1 b - - 2 24 d8d3
+  gNraY r1242 #1 Rb4+ [queensideAttack sacrifice]  1k1r3r/p1p1b1p1/B1p5/3q3p/2R1Q3/3P3p/PPP2P2/R5K1 w - - 2 24 c4b4
+  XVpO5 r1123 #1 Re1+ [attraction endgame mateIn3 sacrifice]  1b2r1k1/1p4pp/p1p5/8/PqP3Q1/1P1R1N1P/6P1/7K b - - 0 31 e8e1
+  XVpO5 r1123 #3 Rxg1+ [attraction endgame mateIn3 sacrifice]  1b4k1/1p4pp/p1p5/8/PqP3Q1/1P1R3P/6P1/4r1NK b - - 2 32 e1g1
+  rcu2i r1266 #1 Rxe5 [exposedKing sacrifice]  7r/1p4k1/p2p4/3Pn1q1/2P3r1/8/PP3QP1/4RRK1 w - - 5 30 e1e5
+  FWRzF r1255 #1 Rxg6+ [advancedPawn endgame sacrifice]  3q2k1/pp3p2/5Pp1/7Q/3r3P/8/PP6/K5R1 w - - 1 31 g1g6
+  ydKQb r1140 #3 Qf1+ [backRankMate mateIn3 sacrifice]  r4r1k/6bp/p3Q1p1/1p4N1/1P6/3R4/P4qPP/4R2K b - - 1 25 f2f1
+  X7mkL r1255 #1 Rxh3+ [attraction sacrifice]  3r3r/1p2kpp1/p1n1p3/3q4/3P4/2P1N1PB/PP5K/R2QR3 b - - 4 21 h8h3
+  S7w08 r1559 #3 Rh8+ [endgame sacrifice]  3r1k2/4rpb1/pp3Np1/2p1P3/3p1P2/7R/P1P2PK1/7R w - - 2 35 h3h8
+  Tvg1G r1432 #1 Rh5+ [endgame mateIn3 sacrifice swallowstailMate]  7r/R4pk1/3P2p1/6K1/5N2/3PP1Q1/P6P/3q4 b - - 10 38 h8h5
+  L2trS r1411 #3 Qd8+ [backRankMate mateIn3 sacrifice]  r4k1r/1bpQnpp1/p1p2q1p/8/1b2PB2/2N5/PPP3PP/2KR3R w - - 4 16 d7d8
+  pb6NF r1326 #1 Rh8+ [endgame sacrifice xRayAttack]  r3k3/pp1q1p2/3p2p1/4b3/3Q4/2N5/PP3PP1/2K4R w q - 0 19 h1h8
+  N6pWr r1587 #1 f6 [advancedPawn endgame promotion queenRookEndgame sacrifice]  8/5q2/1kp1R3/pp3P1p/8/1P6/2P5/1K3R2 w - - 3 47 f5f6
+  0PU2S r1360 #1 Rxh2+ [attraction dovetailMate exposedKing kingsideAttack mateIn3 sacrifice]  r4bk1/2pb1p2/p2p2pp/1p1P2q1/P3P3/1P5r/1BB2P1N/R2Q2RK b - - 1 23 h3h2
+  M6eHw r1372 #1 Rxh6+ [attraction mateIn3 pin sacrifice]  r4r2/5Qbk/3p3p/2p1p1p1/1p2P1q1/1P1PB1P1/P4K2/R6R w - - 4 30 h1h6
+  2zndv r1768 #1 Rxf4 [discoveredAttack kingsideAttack sacrifice]  5rk1/1p2q1bp/p1p3p1/4n3/5B2/1P2Q2P/P4PP1/1B2R1K1 b - - 3 23 f8f4
+  6SVBK r1894 #1 Qxf8+ [endgame fork sacrifice]  5r1k/4Q1bp/4Rpp1/8/7B/2qp2P1/P4P1P/6K1 w - - 0 27 e7f8
+  ZsNuy r1707 #1 Qxh2+ [attraction kingsideAttack mateIn2 sacrifice]  3r4/6pk/p1R4p/3nNr2/P2Pp3/4PpPq/2Q2P1P/6RK b - - 4 30 h3h2
+  KfFxA r1873 #1 Qxh2+ [attraction mateIn4 sacrifice]  6k1/5ppq/P1Q5/4r3/4rnp1/2P5/1R1B1PPP/1R5K b - - 0 30 h7h2
+  edibd r1811 #1 Rxb7 [attraction sacrifice]  r3k2r/ppq1bppp/2pp1n2/8/3P1p2/2P2B1P/P1P1QPP1/1R2R1K1 w kq - 2 15 b1b7
+  8YXYc r1650 #1 Rxe3+ [attraction endgame sacrifice skewer]  1b6/3k1p2/8/3p2Pp/2p1rP2/2P1BK1P/8/6R1 b - - 0 30 e4e3
+  Mmc0t r1948 #1 Qxc2 [sacrifice]  4r1k1/4pp1p/3p1n1B/1prP4/8/1Q5R/P1b2PP1/1K6 w - - 0 28 b3c2
+  QKTmI r2203 #1 Rxg7+ [attraction kingsideAttack sacrifice skewer]  r1bq2k1/pp4p1/8/3p1r1Q/3Pp3/3n2R1/PP3PPP/R1B3K1 w - - 5 21 g3g7
+  TOhTt r1940 #1 Nxe4 [clearance sacrifice]  r2qk2r/1pp2pbp/p1bppnpB/8/3PP3/2N2P2/PPPQN1PP/R3K2R b KQkq - 1 10 f6e4
+  PTUZt r2137 #1 Rd8+ [attraction deflection sacrifice]  rn2k2r/ppp2p1p/4pnp1/2b1qbN1/2B1p3/2N1B3/PPP1QPPP/2KR3R w kq - 4 10 d1d8
+  5olss r2089 #1 Rxe6 [sacrifice]  r3r1k1/5pbp/Pq2pnp1/1p2R3/3p4/1B3Q1P/1P1N1PP1/4R1K1 w - - 2 23 e5e6
+  4psch r2013 #1 Rxf1+ [deflection endgame]  8/RP6/4p2k/6p1/P3Pn2/5P1p/5P2/1r3BK1 b - - 0 35 b1f1
