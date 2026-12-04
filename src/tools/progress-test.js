@@ -148,6 +148,17 @@ t('api: streak across days with a freeze, through state()', () => {
   c.add(3);
   assert.strictEqual(pr.state().streak, 0); assert.strictEqual(pr.state().best, 8);
 });
+t('api: lowering the goal below today\'s count still counts the day, once', () => {
+  const pr = P.create({ storage: mem(), now: clock('2026-12-04T10:00:00').now, debounce: 0 });
+  for (let i = 0; i < 4; i++) pr.record({ kind: 'puzzle', id: 'g' + i, rating: 500, userRating: 500, solved: true, clean: true });
+  assert.strictEqual(pr.state().streak, 0);
+  pr.setGoal(3);
+  assert.strictEqual(pr.state().streak, 1);
+  pr.setGoal(5); pr.setGoal(3);
+  const ev = pr.record({ kind: 'puzzle', id: 'g9', rating: 500, userRating: 500, solved: true, clean: true });
+  assert.strictEqual(ev.filter((e) => e.type === 'goal').length, 0);
+  assert.strictEqual(pr.state().streak, 1);
+});
 t('api: lessons give XP and count toward the goal', () => {
   const pr = P.create({ storage: mem(), now: clock('2026-12-04T10:00:00').now, debounce: 0 });
   const ev = pr.recordLesson({ id: 'l1', stars: 3, firstTime: true });

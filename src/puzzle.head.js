@@ -250,10 +250,18 @@
     const rng = o.rng || Math.random;
     const R = o.rating;
     const order = themes.map((t) => [t, recent.filter((p) => matches(p, t)).length + rng() * 0.5]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
-    const windows = [[R - 250, R + 200], [R - 400, R + 300], [-1e9, 1e9]];
+    const windows = [[R - 250, R + 200], [R - 400, R + 300]];
+    const avoid = o.avoid || new Set(), seen = o.seen || (() => false);
+    // a thin theme: rather than anything up to 2000, take the 40 closest to your rating
+    const nearest = (pool) => {
+      const c = pool.filter((p) => !avoid.has(p.id)), u = c.filter((p) => !seen(p.id));
+      return (u.length ? u : c).sort((a, b) => Math.abs(a.rating - R) - Math.abs(b.rating - R)).slice(0, 40);
+    };
     for (const t of order.length ? order : [null]) {
       const pool = t ? o.pool.filter((p) => matches(p, t)) : o.pool;
-      const p = pick(Object.assign({}, o, { pool, windows, recent, mix: { phase: true, cat: false, len: true }, minPool: 8, weak: null }));
+      const opts = Object.assign({}, o, { pool, windows, recent, mix: { phase: true, cat: false, len: true }, minPool: 8, weak: null });
+      const inWin = pool.filter((p) => p.rating >= R - 400 && p.rating <= R + 300 && !avoid.has(p.id)).length;
+      const p = inWin >= 8 ? pick(opts) : pick(Object.assign(opts, { pool: nearest(pool), windows: [[-1e9, 1e9]], minPool: 1 }));
       if (p) return p;
     }
     return null;

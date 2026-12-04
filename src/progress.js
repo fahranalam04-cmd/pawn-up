@@ -137,7 +137,12 @@
     }
     function countDay(ev) {
       S.day.solved++;
-      if (S.day.solved === S.goal) {
+      checkGoal(ev);
+    }
+    // the day counts once, the first time the ring closes (also when the goal is lowered below today's count)
+    function checkGoal(ev) {
+      if (!S.day.hit && S.day.solved >= S.goal) {
+        S.day.hit = true;
         ev.push({ type: 'goal', solved: S.day.solved, goal: S.goal });
         const { s, ev: e } = applyStreak(S.streak, dayNum(S.day.d));
         S.streak = s;
@@ -201,7 +206,7 @@
       },
       get mode() { return S.mode; },
       set mode(m) { if (!MODES.includes(m) || m === S.mode) return; S.mode = m; save(true); notify(); },
-      setGoal(n) { if (!GOALS.includes(n)) return; S.goal = n; save(true); notify(); },
+      setGoal(n) { if (!GOALS.includes(n)) return; S.goal = n; rollDay(); checkGoal([]); save(true); notify(); },
       goals: GOALS,
       onChange(fn) { subs.add(fn); return () => subs.delete(fn); },
       // one-time upgrade from saves made before progression existed; ignored once progression has its own save
