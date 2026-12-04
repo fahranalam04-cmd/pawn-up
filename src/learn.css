@@ -79,8 +79,27 @@
   #view-learn:not(.lrn-home) .panel > .lrn-head { order: -4; }
   #view-learn:not(.lrn-home) .panel > .feedback { order: -3; }
   #view-learn:not(.lrn-home) .panel > .lrn-quiz { order: -2; }
-  #view-learn:not(.lrn-home) .panel > .actions { order: -1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lrn-m { transition: none; }
 }
+
+/* the action buttons sit under the board in fixed slots: Hint | Retry | Check or Next. The board never changes size and the
+   grid keeps each button in its own column, so "Next step" stays exactly where the finger was while the text changes. */
+#view-learn { --bsz: max(320px, calc(100vh - 252px)); }
+.lrn-actions { width: min(100%, var(--bsz, 640px)); grid-template-columns: 1fr 1fr 1.7fr; grid-auto-rows: 46px; align-items: stretch; min-height: 46px; }
+.lrn-actions .btn { white-space: nowrap; }
+.lrn-actions #lrnHint { grid-column: 1; grid-row: 1; }
+.lrn-actions #lrnRetry { grid-column: 2; grid-row: 1; }
+.lrn-actions #lrnCheck, .lrn-actions #lrnNext { grid-column: 3; grid-row: 1; }
+@media (max-width: 880px) { .lrn-actions { width: min(100%, 640px); } }
+
+/* first visit: welcome line and the "Start here" tag */
+.lrn-welcome { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--good-bg); border: 1px solid var(--good); color: var(--fg); font-size: 15px; }
+.lrn-welcome b { color: var(--good); }
+.lrn-tile.lrn-first { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lrn-start { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink, #fff); font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; vertical-align: 2px; }
+
+/* collect steps: a star on each square to reach (a ring when the square holds a piece to capture) */
+.lrn-m.star { background: rgba(242, 179, 61, .22); }
+.lrn-m.star::after { content: "★"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 5.6cqi; line-height: 1; color: #f2b33d; text-shadow: 0 1px 3px rgba(0, 0, 0, .5); }

@@ -30,8 +30,17 @@ function gameOf(step, where) {
     for (const s of step.pre.split(' ')) if (!ok(g.move(s), where + ': illegal pre move ' + s)) return null;
     return g;
   }
+  // a lone-piece teaching board (collect steps, or a step marked loose) may have no kings: it only has to load
+  if (step.fen && (step.loose || step.type === 'collect')) { const g = new Chess(); return ok(g.load(step.fen), where + ': chess.js refused ' + step.fen) ? g : null; }
   return step.fen ? legalFen(step.fen, where) : new Chess();
 }
+// every move the step accepts as a verbose chess.js move: its accept list, or all legal moves that stop a mate in 1
+function acceptedMoves(step, g) {
+  if (step.acceptIf === 'noMateIn1') return g.moves({ verbose: true }).filter((m) => { g.move(m); const r = !LG.mateIn1(g); g.undo(); return r; });
+  return (step.accept || []).map((u) => new Chess(g.fen()).move(LG.toMove(u))).filter(Boolean);
+}
+const uciKey = (m) => m.from + m.to + (m.promotion || '');
+const normHint = (t) => String(t).trim().toLowerCase();
 function mateIn(g, n) { // can the side to move force mate within n moves?
   for (const m of g.moves({ verbose: true })) {
     g.move(m);
@@ -106,7 +115,89 @@ function staticChecks() {
         ok(goods.length > 0 && goods.length < g.moves().length, where + ': defence test must separate good and bad moves');
       }
       if (st.type === 'play-best' && st.accept) st.accept.forEach((u) => ok(new Chess(g.fen()).move(LG.toMove(u)), where + ': accepted move ' + u + ' illegal'));
+
+      // ---- success text must match the move that was actually played (every accepted answer gets its own words) ----
+      if (st.type === 'play-best' && (st.accept || st.acceptIf)) {
+        const acc = acceptedMoves(st, g);
+        ok(acc.length > 0, where + ': no accepted moves');
+        const by = st.onSuccessBy || {};
+        acc.forEach((m) => {
+          const text = LG.successText(st, m);
+          ok(text, where + ': ' + m.san + ' is accepted but has no success message');
+          ok(!/little pawn move/i.test(text) || m.piece === 'p', where + ': ' + m.san + ' is not a pawn move but its message calls it the little pawn move (luft)');
+          if (acc.length > 1) ok(by[uciKey(m)] || by[m.piece] || st.neutral, where + ': ' + m.san + ' has no message of its own (add onSuccessBy, or neutral: true if the generic text is true for every accepted move)');
+        });
+        Object.keys(by).forEach((k) => ok(acc.some((m) => uciKey(m) === k || m.piece === k), where + ': onSuccessBy key ' + k + ' matches no accepted move'));
+        info(where + ': ' + acc.length + ' accepted answers, ' + (Object.keys(by).length ? Object.keys(by).length + ' with their own message' : 'one message'));
+      }
+      // ---- hint ladders never repeat ----
+      (st.hints || []).forEach((h, k, a) => { if (k) ok(normHint(h) !== normHint(a[k - 1]), where + ': hint ' + (k + 1) + ' repeats hint ' + k); });
+      ok(!st.hints || new Set(st.hints.map(normHint)).size === st.hints.length, where + ': a hint appears twice');
+      // a wrong answer's reason and the closing explanation are shown together once only one option is left: they must differ
+      if (st.type === 'quiz') (st.options || []).forEach((o) => ok(!o.why || normHint(o.why) !== normHint(st.explain || ''), where + ': an option\'s reason repeats the explanation'));
+      // ---- quiz positions that claim a game state ----
+      if (st.type === 'quiz' && st.status) {
+        const got = g.in_checkmate() ? 'mate' : g.in_stalemate() ? 'stalemate' : g.in_check() ? 'check' : 'none';
+        ok(got === st.status, where + ': position is ' + got + ', step says ' + st.status);
+        const right = st.options[st.answer].text.toLowerCase();
+        ok((st.status === 'mate' && /checkmate/.test(right)) || (st.status === 'stalemate' && /stalemate/.test(right)) || (st.status === 'check' && /only check/.test(right)), where + ': the answer "' + right + '" does not say ' + st.status);
+      }
+      if (st.type === 'quiz' && st.castle) {
+        const ms = g.moves();
+        ok(ms.includes('O-O') === st.castle.k && ms.includes('O-O-O') === st.castle.q, where + ': castling is ' + ['O-O', 'O-O-O'].filter((c) => ms.includes(c)).join('+') + ' but the step says k=' + st.castle.k + ' q=' + st.castle.q);
+      }
+      // ---- collect: solvable, within n moves, stars on empty squares or enemy pieces only ----
+      if (st.type === 'collect') {
+        ok(st.stars && st.stars.length, where + ': needs stars');
+        ok(st.fen.split(' ')[1] === (st.side || g.turn()), where + ': the side to move must be the side that plays');
+        st.stars.forEach((sq) => { const p = g.get(sq); ok(!p || p.color !== g.turn(), where + ': star ' + sq + ' holds your own piece'); });
+        const plan = LG.collectPlan(st.fen, g.turn(), st.stars, 10);
+        ok(plan, where + ': the stars can not all be reached');
+        if (plan) {
+          ok(!st.n || plan.length <= st.n, where + ': needs ' + plan.length + ' moves but n is ' + st.n);
+          if (st.n) ok(st.fail, where + ': a move limit needs its own fail text');
+          info(where + ': stars ' + st.stars.join(' ') + ' in ' + plan.length + ' moves (' + plan.join(' ') + ')');
+        }
+        ok(st.done, where + ': needs a done text');
+      }
     });
+  }
+  // ---- the beginner lessons: positions behave as the texts say ----
+  console.log('\n== Chess basics (chess.js) ==');
+  {
+    const L = LESSONS.find((l) => l.id === 'cb-check');
+    const legal = (st) => new Chess(st.fen).moves({ verbose: true });
+    const [, mv, bl, cp] = L.steps;
+    [mv, bl, cp].forEach((st, k) => {
+      const g = new Chess(st.fen), ms = legal(st);
+      ok(g.in_check(), 'cb-check: way ' + (k + 1) + ' must start in check');
+      ok(ms.length === st.accept.length && ms.every((m) => st.accept.includes(uciKey(m))), 'cb-check: way ' + (k + 1) + ' accepts exactly the legal moves');
+      ok(ms.every((m) => k === 0 ? m.piece === 'k' : k === 1 ? m.piece !== 'k' && !m.captured : !!m.captured && m.piece !== 'k'), 'cb-check: way ' + (k + 1) + ' offers only ' + ['king moves', 'blocks', 'captures'][k]);
+    });
+    const ep = LESSONS.find((l) => l.id === 'cb-pawn2').steps;
+    const g = new Chess(ep[1].fen);
+    ep[1].moves.forEach((u, k) => { const m = g.move(LG.toMove(u)); ok(m, 'cb-pawn2: en passant line move ' + u + ' legal'); if (k === 1 && m) ok(m.flags.includes('e') && m.captured === 'p', 'cb-pawn2: the capture must be en passant'); });
+    const eg = new Chess(ep[0].fen);
+    ok(eg.moves({ verbose: true }).some((m) => m.flags.includes('e') && uciKey(m) === 'e5d6'), 'cb-pawn2: the info position allows exd6 e.p.');
+    const pr = new Chess(ep[2].fen), pm = pr.move({ from: 'e7', to: 'e8', promotion: 'q' });
+    ok(pm && !pr.in_stalemate(), 'cb-pawn2: promoting to a queen must not stalemate');
+    ok(new Chess(ep[2].fen).moves({ verbose: true }).filter((m) => m.promotion).length === 4, 'cb-pawn2: all four promotions are offered');
+    const cs = LESSONS.find((l) => l.id === 'cb-castle').steps;
+    [[cs[0], 'k'], [cs[1], 'q']].forEach(([st, side]) => { const h = gameOf(st, 'cb-castle'); const m = h && h.moves({ verbose: true }).find((x) => uciKey(x) === st.accept[0]); ok(m && m.flags.includes(side), 'cb-castle: ' + st.accept[0] + ' is castling ' + side); });
+    // each lesson of the section is 3-5 steps, opens the section, and the section comes first
+    const basics = LESSONS.filter((l) => l.section === 'chess');
+    ok(basics.length >= 6 && SECTIONS[0].id === 'chess' && LESSONS.slice(0, basics.length).every((l) => l.section === 'chess'), 'chess basics is the first section and its lessons come first');
+    basics.forEach((l) => ok(l.steps.length >= 3 && l.steps.length <= 5, l.id + ': ' + l.steps.length + ' steps (want 3-5)'));
+    info('chess basics: ' + basics.length + ' lessons, ' + basics.reduce((n, l) => n + l.steps.length, 0) + ' steps');
+  }
+  // "Win when you're ahead": the material in the text is the material on the board
+  {
+    const L = LESSONS.find((l) => l.id === 'end-convert'), st = L.steps[0], g = new Chess(st.fen);
+    const lead = LG.material(g, 'w') - LG.material(g, 'b'), cw = LG.count(g, 'w'), cb = LG.count(g, 'b');
+    ok(lead === st.lead && new RegExp('\\b' + lead + ' points').test(st.title + ' ' + st.text), 'end-convert: board is ' + lead + ' points ahead, step says ' + st.lead);
+    ok(cw.q - cb.q === 1 && cb.b - cw.b === 1 && cw.p - cb.p === 1, 'end-convert: queen for a bishop plus a pawn, as the text says');
+    ok(!/queen up|extra queen/i.test(JSON.stringify(L)), 'end-convert: still says "queen up" or "extra queen"');
+    info('end-convert: White ' + LG.material(g, 'w') + ' vs Black ' + LG.material(g, 'b') + ' = +' + lead);
   }
 
   console.log('\n== Fallback bank ==');
@@ -133,7 +224,10 @@ function staticChecks() {
 
   // lesson puzzles through PU.puzzles.query semantics (ANY listed theme matches): every multi-theme lesson still fills up
   console.log('\n== Puzzle queries (ANY-theme emulation over puzzles.json) ==');
-  const DB = require('../puzzles.json').map(([id, fen, moves, rating, themes]) => ({ id, fen, moves: moves.split(' '), rating, themes: themes.split(' ') }));
+  // puzzles.json v3: { t: theme names, p: [[id, fen, moves, rating, themeCodes, game]] } (older builds: a plain array with theme strings)
+  const RAW = require('../puzzles.json');
+  const ALPHA = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!#$%&()*+,-./:;<=>?@[]^_`{|}~';
+  const DB = (Array.isArray(RAW) ? RAW : RAW.p).map(([id, fen, moves, rating, themes]) => ({ id, fen, moves: moves.split(' '), rating, themes: Array.isArray(RAW) ? themes.split(' ') : [...themes].map((c) => RAW.t[ALPHA.indexOf(c)]) }));
   const anyQuery = (o) => DB.filter((p) => o.themes.some((t) => p.themes.includes(t)) && p.rating >= o.minRating && p.rating <= o.maxRating);
   LESSONS.forEach((L) => L.steps.filter((s) => s.gen === 'puzzles').forEach((spec) => {
     const n = spec.count || 3;

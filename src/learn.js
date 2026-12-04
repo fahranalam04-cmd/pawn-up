@@ -2,13 +2,19 @@
 // The lesson data and the pure chess logic (hanging pieces, threats, knight routes, the checkStep judge) come
 // first and also load in Node, so src/tools/learn-verify.js checks exactly what ships. The page code follows.
 // Lesson schema (docs/research/learning.md section 3): steps of type
-//   info | quiz | mate-in | play-best | play-vs-engine | find-squares | route | coords | line
+//   info | quiz | mate-in | play-best | play-vs-engine | find-squares | route | coords | line | collect
 // plus generated steps ({ gen: 'puzzles' | 'hanging' | 'threat' | 'blunder' }) that expand when a lesson opens.
+// play-best extras: accept (list of UCI moves) | acceptIf: 'noMateIn1' | moves (a line, with setup: true the first one is
+//   the opponent's); miss (text for a wrong move); onSuccess (text), or onSuccessBy { 'e1g1': text, p: text, k: text }
+//   keyed by UCI or by the moved piece letter (placeholders {san} {from} {to}). A step with more than one accepted move
+//   must have onSuccessBy for each of them, or say neutral: true (learn-verify.js checks this).
+// collect: your side moves again and again on a board (kings optional); reach every star, or capture the target (n = most moves).
 (function () {
   'use strict';
 
   // ================= DATA =================
   const SECTIONS = [
+    { id: 'chess', title: 'Chess basics', blurb: 'New to chess? Start here: how every piece moves, check, castling and the special moves.' },
     { id: 'basics', title: 'Board basics', blurb: 'Square names and how the knight gets around.' },
     { id: 'mates', title: 'Checkmates', blurb: 'The mates every player must know, against a defender who fights back.' },
     { id: 'safety', title: 'Safety habits', blurb: 'The habits that take you from 400 to 800: stop hanging pieces.' },
@@ -18,6 +24,190 @@
   ];
 
   const LESSONS = [
+    // ---------- Chess basics ----------
+    {
+      id: 'cb-slide', section: 'chess', title: 'Rooks, bishops and queens', tag: 'The pieces that slide',
+      intro: 'Rooks, bishops and queens slide as far as they like in a straight line, until something gets in the way. Let’s try each one. Tap a piece and little dots show every square it can reach.',
+      remember: 'Rooks slide along rows and columns. Bishops slide along diagonals and always stay on one colour. Queens do both. None of them can jump: they stop in front of their own pieces, or capture an enemy piece by landing on its square.',
+      steps: [
+        { type: 'collect', fen: '8/8/8/8/8/8/8/R7 w - - 0 1', stars: ['h1', 'h8', 'a8'], title: 'The rook',
+          text: 'The rook slides in straight lines: forwards, backwards or sideways, as far as it likes. Move your rook onto each star.',
+          hints: ['Go along the bottom row first: the rook can reach h1 in one move.', 'From h1, slide up the h-column to h8.'],
+          done: 'All three stars. Straight lines, any distance: that is the rook.' },
+        { type: 'collect', fen: '8/8/8/8/8/8/8/2B5 w - - 0 1', stars: ['h6', 'f8', 'a3'], title: 'The bishop',
+          text: 'The bishop slides along diagonals. It never changes colour: this one lives on the dark squares for the whole game. Move it onto each star.',
+          hints: ['Slide up and to the right: h6 is on the same diagonal as c1.', 'From h6, the diagonal up and to the left reaches f8.'],
+          done: 'The bishop never left its dark squares. Every bishop stays on one colour all game.' },
+        { type: 'collect', fen: '8/8/8/8/8/8/8/3Q4 w - - 0 1', stars: ['a4', 'a8', 'h8'], title: 'The queen',
+          text: 'The queen is a rook and a bishop in one: any straight line, any distance. Move her onto each star.',
+          hints: ['From d1, the diagonal going up and left reaches a4.', 'From a4, the a-column goes straight up to a8, and then the 8th row leads to h8.'],
+          done: 'Rook moves and bishop moves together: that is why the queen is the strongest piece.' },
+        { type: 'collect', fen: '1n6/8/8/8/P7/8/8/R7 w - - 0 1', stars: ['b8'], title: 'No jumping',
+          text: 'Sliding pieces can’t jump over anything. Your own pawn blocks the a-column, so go around it and capture the black knight on b8.',
+          hints: ['The pawn on a4 is in the way, so leave the a-column.', 'Step to b1 first. Then the b-column is open all the way up.'],
+          done: 'You captured by landing on the knight’s square. Pieces capture the way they move.' }
+      ]
+    },
+    {
+      id: 'cb-jump', section: 'chess', title: 'Knights and kings', tag: 'The jumper and the boss',
+      intro: 'The knight is the odd one out: it jumps in an L shape and can hop over other pieces. The king moves just one square at a time, but it is the piece you must never lose.',
+      remember: 'A knight moves two squares one way and one square to the side, and it can jump over anything. A king steps one square in any direction, but never onto a square an enemy piece attacks.',
+      steps: [
+        { type: 'collect', fen: '8/8/8/8/8/8/PPPP4/1N6 w - - 0 1', stars: ['c3', 'e4', 'f6'], title: 'The knight’s L',
+          text: 'The knight moves two squares one way, then one square to the side, like the letter L. It jumps over other pieces, so those pawns can’t block it. Move it onto each star.',
+          hints: ['From b1 the knight can jump to c3 (one to the side, two forwards).', 'From c3 jump to e4, then from e4 to f6.'],
+          done: 'Three jumps, three stars. Notice that a knight always lands on a square of the opposite colour.' },
+        { type: 'collect', fen: '8/8/4r3/3P4/2PN1P2/3P4/8/8 w - - 0 1', stars: ['e6'], n: 1, title: 'Knight captures',
+          text: 'A knight captures by landing on an enemy piece, just like a jump. Your own pawns are right next to it, but it doesn’t care. Capture the black rook with one jump.',
+          hints: ['Think of an L: two squares up and one to the right.'],
+          fail: 'That jump missed the rook. Press Retry and look for the L-shape from d4: two squares up, one to the right.',
+          done: 'Rook captured. A knight can take a piece two squares away without touching anything in between.' },
+        { type: 'collect', fen: '8/8/8/8/8/2K5/8/8 w - - 0 1', stars: ['d4', 'e5', 'f5'], title: 'The king',
+          text: 'The king moves one square in any direction: forwards, backwards, sideways or diagonally. Walk it onto each star, one step at a time.',
+          hints: ['From c3, the king can step diagonally to d4.'],
+          done: 'The king is slow but it can go anywhere, one square at a time.' },
+        { type: 'collect', fen: '8/8/8/4p2r/8/4K3/8/8 w - - 0 1', stars: ['e7'], title: 'The king stays safe',
+          text: 'A king can never step onto a square that an enemy piece attacks. The black rook guards the whole 5th row (and its pawn is protected by it), so you can’t go straight up. Walk your king to the star by a safe way. Tap the king to see where it may go.',
+          hints: ['The pawn on e5 blocks the rook’s view along the 5th row, so the squares to its left are safe.', 'Go around the left side: d5 is safe, then d6, then e7.'],
+          done: 'You found the safe path. In real games, always check which squares your king can step on.' }
+      ]
+    },
+    {
+      id: 'cb-pawn', section: 'chess', title: 'Pawns', tag: 'Small but sneaky',
+      intro: 'Pawns are the foot soldiers. They are the only pieces that move one way and capture another. They only ever go forwards, and they can’t go back.',
+      remember: 'Pawns move straight forward one square (two on their very first move) and capture one square diagonally forward. A pawn can’t capture a piece straight in front of it, and it never moves backwards.',
+      steps: [
+        { type: 'collect', fen: '8/8/8/8/8/8/4P3/8 w - - 0 1', stars: ['e4'], n: 1, title: 'The first move',
+          text: 'Pawns march forward one square at a time. But a pawn that hasn’t moved yet may jump two squares. Reach the star in just one move.',
+          hints: ['The pawn on e2 hasn’t moved yet, so it can go two squares.'],
+          fail: 'That was one square. A pawn on its first move can jump two: press Retry and go straight to the star.',
+          done: 'Two squares on the first move: a pawn’s special start.' },
+        { type: 'quiz', fen: '8/8/8/8/4P3/8/8/8 w - - 0 1', loose: true, title: 'Only once',
+          text: 'This pawn has already moved. How far can it go now?',
+          options: [{ text: 'One square forwards', why: '' }, { text: 'Up to two squares forwards', why: '' }], answer: 0,
+          explain: 'The two-square jump is only for a pawn that has never moved. After that, one square at a time.' },
+        { type: 'collect', fen: '8/8/8/3pn3/3P4/8/8/8 w - - 0 1', stars: ['e5'], n: 1, title: 'Pawns capture sideways',
+          text: 'Pawns move straight but capture diagonally, one square forwards. The black pawn on d5 is blocking yours, and a pawn can’t take what is right in front of it. Capture the knight on e5 instead.',
+          hints: ['Look at the squares diagonally in front of your pawn.'],
+          fail: 'Not that one. Press Retry: your pawn captures diagonally forwards, so the knight on e5 is the target.',
+          done: 'Straight to move, diagonal to capture. The pawn on d5 stays in front of you, blocked.' },
+        { type: 'quiz', fen: '8/8/8/8/8/8/3PP3/8 w - - 0 1', loose: true, title: 'The odd one out',
+          text: 'Which of these can a pawn never do?',
+          options: [{ text: 'Jump two squares on its first move', why: 'It can: that is a pawn’s special first move.' }, { text: 'Move backwards', why: '' }, { text: 'Capture a piece diagonally in front', why: 'It can: that is the only way a pawn captures.' }], answer: 1,
+          explain: 'Pawns only ever go forwards. Think carefully before you push one, because it can never come back.' }
+      ]
+    },
+    {
+      id: 'cb-check', section: 'chess', title: 'Check!', tag: 'Three ways out',
+      intro: 'When a piece attacks the enemy king, that king is in check. You can’t ignore it: you must get out of check on your very next move. There are exactly three ways.',
+      remember: 'When your king is in check you can move the king, block the attack with another piece, or capture the piece that gives check. If you can’t do any of those, it is checkmate.',
+      steps: [
+        { type: 'info', fen: '4r1k1/8/8/8/8/8/8/4K3 w - - 0 1', arrows: [{ from: 'e8', to: 'e1', color: 'rgb(235, 97, 80)' }], title: 'This is check',
+          text: 'The black rook attacks the white king along the e-column, shown by the red arrow. White is in check. There are three ways out: move the king, block the attack, or capture the attacker. Let’s try all three.' },
+        { type: 'play-best', fen: '4r1k1/8/8/8/8/8/8/4K3 w - - 0 1', accept: ['e1d1', 'e1d2', 'e1f1', 'e1f2'], title: 'Way 1: move the king',
+          text: 'Step the king out of the rook’s line. Only squares that are not attacked will work.',
+          hints: ['Move the king one square sideways, off the e-column.'],
+          neutral: true,
+          onSuccess: 'Out of check! The king just stepped away from the rook’s line. This is the simplest way out.' },
+        { type: 'play-best', fen: 'k7/8/8/8/8/8/4BPPP/2r3K1 w - - 0 1', accept: ['e2d1', 'e2f1'], title: 'Way 2: block',
+          text: 'The rook checks along the bottom row, and your own pawns box the king in, so it can’t move. Put your bishop in between to block the check.',
+          hints: ['Which squares lie between the rook on c1 and your king on g1?', 'Your bishop can reach d1 or f1.'],
+          neutral: true,
+          onSuccess: 'Blocked! The bishop stands between the rook and the king, so the check is gone.' },
+        { type: 'play-best', fen: 'k7/8/8/8/8/5n2/5PPP/5BKR w - - 0 1', accept: ['g2f3'], title: 'Way 3: capture the attacker',
+          text: 'A black knight on f3 gives check, and a knight’s check can’t be blocked because it jumps. The king has no free squares either. Capture the knight.',
+          hints: ['Which of your pieces can take the knight on f3?', 'Your pawn on g2 captures diagonally.'],
+          onSuccess: 'Captured! Taking the piece that gives check gets you out, and wins material too.' }
+      ]
+    },
+    {
+      id: 'cb-mate', section: 'chess', title: 'Checkmate or stalemate?', tag: 'How a game ends',
+      intro: 'If you are in check and have no way out, it is checkmate: the game is over and you have lost. But if you are NOT in check and have no legal move at all, it is stalemate: a draw. They look alike, so learn to tell them apart.',
+      remember: 'Checkmate: the king is in check and nothing can stop it. Stalemate: the king is not in check but the side to move has no legal move at all, and the game is a draw. Before every quiet move, make sure you are not stalemating them by accident.',
+      steps: [
+        { type: 'quiz', fen: 'R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1', status: 'mate', title: 'Black to move',
+          text: 'It is Black’s move. Black’s king is attacked by the white rook. What is the situation?',
+          options: [
+            { text: 'Stalemate', why: 'Black is in check, and stalemate only happens when you are not in check.' },
+            { text: 'Checkmate', why: '' },
+            { text: 'Only check: Black can escape', why: 'Look closely: the king’s own pawns block the row below, the rook covers f8 and h8, and nothing can block or capture it. There is no escape.' }
+          ], answer: 1,
+          explain: 'The rook gives check. The king’s squares are covered by the rook or blocked by its own pawns, and nothing can block or capture. That is checkmate (the back-rank mate you will meet later).' },
+        { type: 'quiz', fen: '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1', status: 'stalemate', title: 'Black to move again',
+          text: 'Black to move. Is the king in check? Does Black have a legal move? What is this?',
+          options: [
+            { text: 'Stalemate', why: '' },
+            { text: 'Checkmate', why: 'The king is not attacked: the queen on f7 covers g8, g7 and h7 but not h8 itself. Checkmate needs a check.' },
+            { text: 'Only check: Black can escape', why: 'There is no check, and the king can’t step anywhere: the queen and king cover all three squares around it.' }
+          ], answer: 0,
+          explain: 'The king isn’t attacked, but every square next to it is covered, and Black has no other pieces. No legal move and no check: stalemate, a draw.' },
+        { type: 'quiz', fen: 'R5k1/5p1p/8/8/8/8/8/6K1 b - - 0 1', status: 'check', title: 'One square different',
+          text: 'Almost the same as the first position, but the g-pawn is gone. What is it now?',
+          options: [
+            { text: 'Checkmate', why: 'The king has an escape: g7 is free.' },
+            { text: 'Stalemate', why: 'Black is in check, so this can’t be stalemate.' },
+            { text: 'Only check: Black can escape', why: '' }
+          ], answer: 2,
+          explain: 'The rook gives check, but the king steps to g7 and is safe. A check is not mate while the king still has an escape.' },
+        { type: 'mate-in', n: 1, fen: '7k/8/6K1/8/8/8/8/1Q6 w - - 0 1', answer: ['b1b8'], title: 'Now you give mate',
+          text: 'Your turn to finish the game. Black’s king is in the corner, and your king on g6 already guards g7 and h7. Find a queen move that gives check and leaves the king nowhere to go.',
+          hints: ['Which row is the black king on? A check along it would cover the last square next to it.', 'The queen can reach the 8th row from far away. Qb8 is checkmate.'] }
+      ]
+    },
+    {
+      id: 'cb-castle', section: 'chess', title: 'Castling', tag: 'Two pieces, one move',
+      intro: 'Castling is the only move where you move two pieces at once. The king slides two squares towards a rook, and the rook hops over to the other side of it. It tucks your king away and wakes up a rook in a single move.',
+      remember: 'To castle: move the king two squares towards the rook. You can’t if the king or that rook has already moved, if there are pieces between them, if you are in check, or if the king would cross or land on an attacked square.',
+      steps: [
+        { type: 'play-best', pre: 'e4 e5 Nf3 Nc6 Bc4 Bc5 d3 Nf6', accept: ['e1g1'], title: 'Castle kingside',
+          text: 'White’s king and rook have not moved, and the squares between them are empty. Castle on the short side: drag the king two squares towards the h1 rook.',
+          hints: ['Click the king: one of the squares it can reach is two squares to the right.', 'Move the king from e1 to g1.'],
+          onSuccess: 'Castled! The king went to g1 and the rook jumped to f1, in one move. The king is now behind its pawns.' },
+        { type: 'play-best', pre: 'e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6 Bc4 Bf5 Bd2 e6 O-O Nbd7 Re1', accept: ['e8c8'], title: 'Castle queenside',
+          text: 'Now you are Black. The long side works too: the king goes two squares towards the a8 rook, and the rook ends up next to it on d8.',
+          hints: ['The king moves two squares towards the rook on a8.', 'Move the king from e8 to c8.'],
+          onSuccess: 'Castled long. The king is on c8 and the rook on d8. This takes three empty squares, so it is slower to set up than the short side.' },
+        { type: 'quiz', fen: '4kr2/8/8/8/8/8/8/R3K2R w KQ - 0 1', arrows: [{ from: 'f8', to: 'f1', color: 'rgb(235, 97, 80)' }], title: 'Not through danger',
+          text: 'White to move. The king and both rooks have never moved. Can White castle on the short side, towards the h1 rook?',
+          castle: { k: false, q: true },
+          options: [{ text: 'Yes, nothing is in the way', why: '' }, { text: 'No: the king would cross a square the rook attacks', why: '' }], answer: 1,
+          explain: 'The king passes over f1, which the black rook attacks, so it can’t castle that way. (The long side is fine here: the rook doesn’t cover those squares.)' },
+        { type: 'quiz', fen: '4r1k1/8/8/8/8/8/8/R3K2R w KQ - 0 1', arrows: [{ from: 'e8', to: 'e1', color: 'rgb(235, 97, 80)' }], title: 'Not out of check',
+          text: 'White to move, and the rook attacks the king. Can White castle?',
+          castle: { k: false, q: false },
+          options: [{ text: 'No: you can never castle while in check', why: '' }, { text: 'Yes, on either side', why: '' }], answer: 0,
+          explain: 'You must deal with a check by moving the king, blocking or capturing. Castling is not one of the ways out.' },
+        { type: 'quiz', fen: '4k3/8/8/8/8/8/8/R3K2R w Q - 0 1', title: 'Not after moving',
+          text: 'White to move. Earlier in this game, the rook on h1 wandered off and came back, so only the long side is still available. Can White castle on the short side?',
+          castle: { k: false, q: true },
+          options: [{ text: 'Yes, the rook is back in its corner', why: '' }, { text: 'No: that rook has already moved', why: '' }], answer: 1,
+          explain: 'If the king or a rook has ever moved, castling with that rook is gone for the rest of the game, even if the piece returns to its square.' }
+      ]
+    },
+    {
+      id: 'cb-pawn2', section: 'chess', title: 'En passant and promotion', tag: 'The pawn’s two secret moves',
+      intro: 'Pawns have two special tricks. En passant is a strange capture that only works for one move. Promotion turns a pawn that reaches the far end of the board into a new piece.',
+      remember: 'En passant: when a pawn jumps two squares and lands beside your pawn, you may capture it as if it had moved one square, but only on the very next move. Promotion: a pawn that reaches the last row becomes a queen, rook, bishop or knight (nearly always a queen).',
+      steps: [
+        { type: 'info', fen: '4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1', lastMove: { from: 'd7', to: 'd5' }, arrows: [{ from: 'e5', to: 'd6', color: 'rgb(129, 182, 76)' }], title: 'En passant',
+          text: 'Black has just pushed the d-pawn two squares, right past your pawn on e5. For this one move, you may capture it as if it had moved only one square: your pawn goes to d6 and the black pawn disappears. This is called en passant (French for “in passing”).' },
+        { type: 'play-best', fen: '4k3/3p4/8/4P3/8/8/8/4K3 b - - 0 1', setup: true, moves: ['d7d5', 'e5d6'], title: 'Capture en passant',
+          text: 'Watch Black push the pawn two squares, then capture it en passant with your pawn on e5. Move it diagonally to d6, the square the black pawn jumped over.',
+          hints: ['Your pawn captures one square diagonally forwards, to the square the black pawn skipped.', 'Move the pawn from e5 to d6.'],
+          miss: 'Not that one. Take the pawn on d5 en passant, by moving your e5 pawn to d6. It only works right now, so don’t wait.',
+          onSuccess: 'The black pawn on d5 was removed even though your pawn landed on d6. That is en passant. It only works on the move right after the two-square jump.' },
+        { type: 'play-best', fen: '8/4P3/8/8/8/8/7k/K7 w - - 0 1', accept: ['e7e8q'], title: 'Promotion',
+          text: 'Your pawn on e7 is one step from the last row. When it gets there it must turn into another piece. Push it to e8 and choose a queen from the box that pops up.',
+          hints: ['The pawn moves forward one square to e8.', 'Pick the queen: the strongest piece.'],
+          miss: 'Not quite. Push the pawn forward to e8 and, when the box opens, choose the queen.',
+          onSuccess: 'A brand-new queen! You can choose a rook, bishop or knight instead, but a queen is nearly always best.' },
+        { type: 'quiz', fen: '8/4P3/8/8/8/8/7k/K7 w - - 0 1', title: 'What can it become?',
+          text: 'A pawn that reaches the last row can become almost any piece. Which one can it never become?',
+          options: [{ text: 'A knight', why: 'It can: knights are sometimes the best choice.' }, { text: 'A king', why: '' }, { text: 'A rook', why: 'It can become a rook too.' }], answer: 1,
+          explain: 'A pawn promotes to a queen, rook, bishop or knight, never a king (you only ever have one) and it can’t stay a pawn either.' }
+      ]
+    },
+
     // ---------- Board basics ----------
     {
       id: 'coords', section: 'basics', title: 'Name the square', tag: '30-second rounds',
@@ -63,7 +253,10 @@
         { type: 'play-best', fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1', acceptIf: 'noMateIn1', title: 'Defend: stop Rd8#',
           text: 'Now you are Black and White threatens Rd8, checkmate. You have no rook to block with. Make a move that gives your king an escape square.',
           hints: ['If White plays Rd8+, where could your king go? Nowhere yet!', 'Push one of the pawns in front of your king (h6 is the classic), so the king gets a square on the next row. Kf8, heading for e7, also works.'],
-          onSuccess: 'Your king can now escape if the rook checks. That little pawn move is called making “luft” (German for air).' },
+          onSuccessBy: {
+            p: 'Your pawn move ({san}) frees {from} for the king, so if the rook checks, the king can run there. That little pawn move is called making “luft” (German for air).',
+            k: 'Stepping the king off the back row ({san}) works too: if the rook checks on d8, the king slips away to e7. Making luft with a pawn move (like h6) is the long-term fix, because it gives the king a square without walking it out.'
+          } },
         { gen: 'puzzles', themes: ['backRankMate', 'mateIn1'], bank: 'backRankMate', count: 3, min: 400, max: 1000,
           text: 'A real position from a game. Find the back-rank checkmate.' }
       ]
@@ -213,7 +406,12 @@
           text: 'Same idea, different move order. White’s queen and bishop both aim at f7. Find a move that stops Qxf7#.',
           accept: ['g7g6', 'd8e7', 'd8f6', 'g8h6'],
           hints: ['What is White threatening on f7?', 'Block the queen (g6) or defend f7 with your queen (Qe7).'],
-          onSuccess: 'f7 is covered. Now develop, castle, and enjoy kicking that queen around.' }
+          onSuccessBy: {
+            g7g6: 'g6 blocks the queen’s path to f7 and kicks the queen at the same time. Now develop, castle, and enjoy chasing that queen around.',
+            d8e7: 'Your queen now guards f7. That works, though she blocks your bishop on f8, so g6 (which kicks White’s queen too) is tidier.',
+            d8f6: 'Your queen now guards f7, and she eyes the f2 pawn too. It works, but an early queen can be chased, so keep developing.',
+            g8h6: 'The knight on h6 guards f7. It works, though a knight on the edge is awkward, so g6 is tidier.'
+          } }
       ]
     },
     {
@@ -241,8 +439,11 @@
         { type: 'play-best', pre: 'e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5', title: 'Don’t take the bait',
           text: 'Now you are Black after 5.Nxe5. The queen on d1 looks free, but you just saw where that leads. What should Black play instead?',
           accept: ['d6e5', 'g4e6'],
-          hints: ['Taking the queen allows Bxf7+ and Nd5#.', 'Take the knight that just jumped instead.'],
-          onSuccess: 'You didn’t take the bait. Black ends up a pawn down, which is far better than getting mated in two moves!' }
+          hints: ['Taking the queen allows Bxf7+ and Nd5#.', 'Take the knight that just jumped (dxe5), or move your bishop away from the queen (Be6).'],
+          onSuccessBy: {
+            d6e5: 'You took the knight instead of the queen. After Qxg4 you are only a pawn down, which is far better than getting mated in two moves!',
+            g4e6: 'You moved the bishop out of danger instead of grabbing the queen. You are a pawn down, but there is no mate and you have a solid position.'
+          } }
       ]
     },
     {
@@ -323,7 +524,12 @@
           text: 'You are White after 3...Nd4. The e5 pawn looks free. Play a good move that doesn’t fall for the trap.',
           accept: ['f3d4', 'e1g1', 'b1c3', 'd2d3', 'c2c3', 'c4b3', 'h2h3', 'a2a4'],
           hints: ['Taking on e5 lets the queen come to g5 with a double attack.', 'Take the knight, castle, or play c3: all good, simple moves.'],
-          onSuccess: 'Good. Calm development keeps you better: that Nd4 move wasted time.' }
+          neutral: true,
+          onSuccess: 'Good. A calm, safe move keeps you better, and you didn’t touch the bait on e5.',
+          onSuccessBy: {
+            f3d4: 'Good. Taking the knight removes the troublemaker, and you never go near the bait on e5.',
+            e1g1: 'Good. Castling gets your king safe and your rook into the game, and you ignored the bait on e5.'
+          } }
       ]
     },
 
@@ -379,17 +585,17 @@
       ]
     },
     {
-      id: 'end-convert', section: 'endgames', title: 'Win when you’re ahead', tag: 'Up a queen: finish the job',
+      id: 'end-convert', section: 'endgames', title: 'Win when you’re ahead', tag: 'Way ahead: finish the job',
       intro: 'Being way ahead is not the same as winning. Many games are thrown away by hanging pieces or stalemating when far ahead. The plan: keep everything safe, trade pieces, and hunt the king.',
       remember: 'When you are ahead: blunder-check every move, trade pieces (not pawns), and use your extra force to attack the king. Avoid stalemate.',
       steps: [
-        { type: 'info', fen: 'r1b2rk1/pp3ppp/2n5/8/8/2N5/PPP2PPP/R2QK2R w KQ - 0 1', title: 'You are a queen up',
-          text: 'White has a queen; Black has a bishop instead. That is a huge advantage, but the game isn’t won yet. Castle, keep your pieces protected, and trade when you can.' },
+        { type: 'info', fen: 'r1b2rk1/pp3ppp/2n5/8/8/2N5/PPP2PPP/R2QK2R w KQ - 0 1', lead: 7, title: 'You are 7 points ahead',
+          text: 'White has a queen where Black has only a bishop (9 points against 3), and one extra pawn: that makes 7 points ahead. It is a huge advantage, but the game isn’t won yet. Castle, keep your pieces protected, and trade when you can.' },
         { type: 'play-vs-engine', fen: 'r1b2rk1/pp3ppp/2n5/8/8/2N5/PPP2PPP/R2QK2R w KQ - 0 1', side: 'w', opp: { depth: 6, multipv: 3, T: 60 },
           goal: { mate: true, cap: 60, star3: 40, star2: 50, minLead: 3 }, title: 'Convert the win',
           text: 'Play it out against a club-level opponent and checkmate. Don’t let your lead drop below 3 points (a knight’s worth). Aim to mate within 40 moves.',
           hints: ['Castle first and connect your rooks.', 'Before every move: what can they take after it?', 'Trade pieces when you can; then bring the queen and rooks up against the king.'],
-          playFrom: { botRating: 800, title: 'Convert a won position', goal: 'Win with the extra queen' } }
+          playFrom: { botRating: 800, title: 'Convert a won position', goal: 'Win with the extra material' } }
       ]
     }
   ];
@@ -742,6 +948,48 @@
     function kingSq(g, color) { return SQS.find((sq) => { const p = g.get(sq); return p && p.type === 'k' && p.color === color; }); }
     function centerDist(sq) { const f = FILES.indexOf(sq[0]), r = +sq[1] - 1; return Math.max(Math.abs(f - 3.5), Math.abs(r - 3.5)); }
 
+    // the success message for the move actually played in a play-best step: by exact UCI, then by the moved piece
+    // (p, n, b, r, q, k), then the step's own onSuccess. {san}, {from} and {to} are filled in from the move.
+    function successText(step, m) {
+      const by = step.onSuccessBy || {};
+      const t = by[uciOf(m)] || by[m.piece] || step.onSuccess || '';
+      return t.replace(/\{(san|from|to)\}/g, (x, k) => (k === 'san' ? m.san : m[k]));
+    }
+
+    // 'collect' steps: your side keeps the move after every move of its own (the turn is handed back), so one piece can
+    // wander the board. Returns the position after `m` with the turn handed back to `side`.
+    function handBack(g, side) { return load(withTurn(g.fen(), side)); }
+    // the shortest way (a list of UCI moves) to land on every star, by breadth-first search; null if there is none
+    // within maxMoves. Stars are collected in any order; capturing an enemy piece on a star counts too.
+    function collectPlan(fen, side, stars, maxMoves) {
+      const g0 = load(fen);
+      if (!g0) return null;
+      const seen = new Set();
+      let level = [{ fen, left: stars.slice().sort(), path: [] }];
+      for (let d = 0; d <= (maxMoves || 8); d++) {
+        const done = level.find((s) => !s.left.length);
+        if (done) return done.path;
+        const nextLevel = [];
+        for (const s of level) {
+          const g = load(s.fen);
+          g.moves({ verbose: true }).forEach((m) => {
+            if (m.promotion && m.promotion !== 'q') return;
+            const h = load(s.fen);
+            h.move(m);
+            const left = s.left.filter((q) => q !== m.to);
+            const f = withTurn(h.fen(), side);
+            const key = f.split(' ')[0] + '|' + left.join(',');
+            if (seen.has(key)) return;
+            seen.add(key);
+            nextLevel.push({ fen: f, left, path: s.path.concat(uciOf(m)) });
+          });
+        }
+        level = nextLevel;
+      }
+      const done = level.find((s) => !s.left.length);
+      return done ? done.path : null;
+    }
+
     // a move without the engine: grab free material, avoid mate-in-1, love stalemate when defending, centralise
     function heuristicMove(g) {
       const ms = g.moves({ verbose: true });
@@ -810,6 +1058,10 @@
         }
         case 'quiz':
           return st.answer === step.answer ? { result: 'success' } : { result: 'miss' };
+        case 'collect':
+          if (!st.left.length) return { result: 'success' };
+          if (step.n && st.userMoves >= step.n) return { result: 'fail', reason: 'short' };
+          return { result: 'continue' };
         case 'route':
           if (st.at === step.to) return st.userMoves <= step.n ? { result: 'success' } : { result: 'fail', reason: 'slow' };
           return st.userMoves >= step.n ? { result: 'fail', reason: 'short' } : { result: 'continue' };
@@ -841,7 +1093,7 @@
       return { id: p.id || p.fen, fen: p.fen, moves, rating: p.rating || 0, themes };
     }
 
-    return { VAL, FILES, SQS, other, load, withTurn, toMove, uciOf, hangingInfo, threatsAfter, cleanThreat, pickPuzzles, mateIn1, saveCheck, knightDist, knightJumps, count, material, kingSq, heuristicMove, checkStep, starsFor, normPuzzle };
+    return { VAL, FILES, SQS, other, load, withTurn, toMove, uciOf, hangingInfo, threatsAfter, cleanThreat, pickPuzzles, mateIn1, saveCheck, knightDist, knightJumps, count, material, kingSq, successText, handBack, collectPlan, heuristicMove, checkStep, starsFor, normPuzzle };
   }
 
   if (typeof module !== 'undefined' && module.exports && typeof document === 'undefined') {
@@ -885,6 +1137,16 @@
     }
   } catch (e) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) {} };
+  // a brand-new profile: nothing saved by Learn and no puzzle ever attempted (pawnup.v2 counts them in `played`;
+  // a puzzle that was only shown is not an attempt). Checked each time the Learn home is drawn.
+  function isNewProfile() {
+    try {
+      if (localStorage.getItem(KEY) !== null) return false;
+      const v2 = JSON.parse(localStorage.getItem('pawnup.v2') || 'null');
+      if (isObj(v2) && ((v2.played | 0) > 0 || (v2.solved || []).length || (v2.missed || []).length || (v2.history || []).length)) return false;
+    } catch (e) { return false; }
+    return !Object.keys(ST.lessons).length;
+  }
   const zen = () => !!(PU.progress && PU.progress.mode === 'zen');
   const starHTML = (n) => '<span class="lrn-stars" aria-label="' + n + ' of 3 stars">' + [0, 1, 2].map((i) => '<i class="' + (i < n ? 'on' : '') + '">★</i>').join('') + '</span>';
 
@@ -1011,13 +1273,17 @@
     const done = LESSONS.filter((l) => ST.lessons[l.id] && ST.lessons[l.id].done).length;
     const stars = LESSONS.reduce((s, l) => s + ((ST.lessons[l.id] && ST.lessons[l.id].stars) || 0), 0);
     $('lrnSummary').innerHTML = '<span class="pill">' + done + ' of ' + LESSONS.length + ' lessons done</span>' + (z ? '' : '<span class="pill">★ ' + stars + ' of ' + LESSONS.length * 3 + '</span>');
+    // first visit: one welcome line and a "Start here" tag on the first lesson (no pop-up)
+    const fresh = isNewProfile(), first = LESSONS[0];
+    $('lrnWelcome').hidden = !fresh;
     $('lrnSections').innerHTML = SECTIONS.map((sec, si) => {
       const ls = LESSONS.filter((l) => l.section === sec.id);
       return '<section class="card lrn-sec"><div class="label">Section ' + (si + 1) + '</div><h3>' + esc(sec.title) + '</h3><p>' + esc(sec.blurb) + '</p><div class="lrn-tiles">' +
         ls.map((l) => {
           const rec = ST.lessons[l.id];
           const badge = rec && rec.done ? (z ? '<span class="lrn-tick" title="Done">' + ICO.ok + '</span>' : starHTML(rec.stars || 0)) : (z ? '' : starHTML(0));
-          return '<button class="lrn-tile" type="button" data-lesson="' + l.id + '"><span><b>' + esc(l.title) + '</b><small>' + esc(l.tag) + '</small></span>' + badge + '</button>';
+          const start = fresh && l === first;
+          return '<button class="lrn-tile' + (start ? ' lrn-first' : '') + '" type="button" data-lesson="' + l.id + '"><span><b>' + esc(l.title) + (start ? ' <span class="lrn-start">Start here</span>' : '') + '</b><small>' + esc(l.tag) + '</small></span>' + badge + '</button>';
         }).join('') + '</div>' +
         (sec.id === 'openings' ? '<button class="btn sm lrn-link" type="button" data-lact="openings">' + ICO.book + 'Full repertoires: Openings tab</button>' : '') +
         '</section>';
@@ -1199,13 +1465,14 @@
     T.start(S.step);
     renderHead();
   }
-  function stepOK(html, title) {
+  // `success` is the message for the move actually played (see successText); it falls back to the step's own onSuccess
+  function stepOK(html, title, success) {
     if (S.stepDone) return;
     S.stepDone = true; S.waiting = false;
     S.pens[S.i] = Math.min(3, S.stepPen);
     sfx(S.i + 1 < S.steps.length ? 'good' : 'solved');
-    const st = S.step;
-    setNote('good', title || (S.stepPen ? 'Done' : 'Well done!'), (html || '') + (st.onSuccess ? P(esc(st.onSuccess)) : ''), ICO.ok);
+    const st = S.step, extra = success === undefined ? st.onSuccess : success;
+    setNote('good', title || (S.stepPen ? 'Done' : 'Well done!'), (html || '') + (extra ? P(esc(extra)) : ''), ICO.ok);
     buttons({ next: true });
     renderHead();
   }
@@ -1239,14 +1506,18 @@
   }
 
   // ---------- hints ----------
+  const hintKey = (t) => String(t || '').trim().toLowerCase();
   async function hint() {
     const st = S.step;
     if (!st || S.stepDone) return;
     const T = TYPES[st.type];
-    const texts = (T.hints ? T.hints(st) : st.hints || []).slice();
+    // the ladder never repeats itself: a hint that equals the one before it (or the one on screen) is skipped
+    const texts = (T.hints ? T.hints(st) : st.hints || []).filter((t, i, a) => t && (i === 0 || hintKey(t) !== hintKey(a[i - 1])));
+    while (S.hintN < texts.length && hintKey(texts[S.hintN]) === S.extra.lastHint) S.hintN++;
     if (S.hintN < texts.length) {
       S.stepPen++;
       const t = texts[S.hintN++];
+      S.extra.lastHint = hintKey(t);
       stepNote(P('<b>Hint:</b> ' + esc(t)), 'hint', 'Hint');
       if (T.hintMarks) T.hintMarks(S.hintN);
       return;
@@ -1478,7 +1749,7 @@
       if (!m) return;
       S.waiting = false;
       const v = LG.checkStep(st, { g: S.g, uci: uciOf(m), idx: S.idx });
-      if (v.result === 'success') return stepOK(P(S.g.in_checkmate() ? 'Checkmate!' : esc(m.san) + ' is right.'), S.stepPen ? 'Solved' : 'Excellent!');
+      if (v.result === 'success') return stepOK(P(S.g.in_checkmate() ? 'Checkmate!' : esc(m.san) + ' is right.'), S.stepPen ? 'Solved' : 'Excellent!', LG.successText(st, m));
       if (v.result === 'continue') {
         S.idx++;
         const r = await oppPlays(st.moves[S.idx], tok, 500);
@@ -1502,7 +1773,7 @@
         return;
       }
       const mt = LG.mateIn1(S.g);
-      miss(P(mt ? 'Careful: ' + esc(m.san) + ' allows checkmate (' + esc(mt.san) + ').' : esc(m.san) + ' is not the best move here. Look again: checks, captures and threats first.'));
+      miss(P(mt ? 'Careful: ' + esc(m.san) + ' allows checkmate (' + esc(mt.san) + ').' : st.miss ? esc(st.miss) : esc(m.san) + ' is not the best move here. Look again: checks, captures and threats first.'));
       undoUser();
     },
     hints(st) {
@@ -1560,7 +1831,8 @@
         let extra = 0;
         if (goal.star3 && S.userMoves > goal.star3) extra = goal.star2 && S.userMoves > goal.star2 ? 2 : 1;
         S.stepPen += extra;
-        const what = v.reason === 'mate' ? 'Checkmate in ' + S.userMoves + ' moves!' : v.reason === 'caught' ? 'You caught the pawn. Draw secured!' : 'A new queen, safely made. That wins.';
+        const hm = S.g.history({ verbose: true }), pm = hm.length ? hm[hm.length - 1].promotion : null;
+        const what = v.reason === 'mate' ? 'Checkmate in ' + S.userMoves + ' moves!' : v.reason === 'caught' ? 'You caught the pawn. Draw secured!' : 'A new ' + (pm === 'r' ? 'rook' : 'queen') + ', safely made. That wins.';
         stepOK(P(what + (extra && goal.star3 ? ' Next time, try to finish within ' + goal.star3 + ' moves.' : '')));
         return true;
       }
@@ -1755,6 +2027,62 @@ const tok = S.token;
     showAnswer() {
       const p = LG.knightDist(S.extra.at, S.step.to).path;
       if (p.length > 1) { arrowFor(p[0] + p[1], ARROW.next); stepNote(P('The arrow shows a good first jump.'), 'hint', 'Here’s a jump'); return true; }
+      return false;
+    }
+  };
+
+  // reach every star (or capture the target) with your own pieces on a real board; nobody moves back, and after each
+  // of your moves the turn is handed back to you. Moves that miss a star are fine unless the step limits them (n).
+  TYPES.collect = {
+    start(st) {
+      const { g } = gameFor(st);
+      S.side = st.side || g.turn();
+      board.flip = S.side === 'b';
+      S.extra.left = st.stars.slice();
+      S.extra.total = st.stars.length;
+      S.extra.startLast = null;
+      S.g = g;
+      this.draw();
+      showBoard(g, null);
+      sidePill(S.side);
+      stepNote('', '', st.title);
+      this.meter();
+      S.waiting = true;
+      buttons({ hint: true, retry: true });
+    },
+    draw() {
+      S.marks = {};
+      S.extra.left.forEach((sq) => { S.marks[sq] = S.g.get(sq) ? 'target' : 'star'; });
+    },
+    meter() {
+      const st = S.step, got = S.extra.total - S.extra.left.length;
+      meter([S.extra.total > 1 ? 'Stars: ' + got + ' of ' + S.extra.total : '', st.n ? 'Move ' + Math.min(S.userMoves + 1, st.n) + ' of ' + st.n : ''].filter(Boolean).join(' · '));
+    },
+    move(from, to, promo) {
+      const st = S.step;
+      const m = userMove(from, to, promo);
+      if (!m) return;
+      S.userMoves++;
+      const back = LG.handBack(S.g, S.side);
+      if (back) { S.g = back; board.set(back, S.last); }
+      const i = S.extra.left.indexOf(m.to);
+      if (i >= 0) S.extra.left.splice(i, 1);
+      this.draw();
+      renderMarks();
+      this.meter();
+      const v = LG.checkStep(st, { left: S.extra.left, userMoves: S.userMoves });
+      if (v.result === 'success') return stepOK(P(esc(st.done || (S.extra.total > 1 ? 'You reached every star.' : 'You did it.'))));
+      if (v.result === 'fail') return stepFail(P(esc(st.fail || 'That was your last move and the star is still there.')));
+      if (i >= 0) stepNote(P('Nice, ' + S.extra.left.length + (S.extra.left.length === 1 ? ' star' : ' stars') + ' to go.'), 'good', 'Got one');
+      else if (S.hintN) stepNote('', '', st.title);
+      S.waiting = true;
+    },
+    hints: (st) => st.hints || ['Tap your piece: the dots show every square it can reach.'],
+    async showAnswer() {
+      const st = S.step;
+      if (!S.waiting) return null;
+      const plan = LG.collectPlan(S.g.fen(), S.side, S.extra.left, st.n ? Math.max(1, st.n - S.userMoves) : 8);
+      if (plan && plan.length) { arrowFor(plan[0]); stepNote(P('The arrow shows a good move. Play it on the board.'), 'hint', 'Here’s a move'); return true; }
       return false;
     }
   };
@@ -1987,6 +2315,6 @@ const tok = S.token;
 
   PU.learn = { open: openLesson, home: renderHome, lessons: LESSONS.map((l) => ({ id: l.id, title: l.title, section: l.section })), state: () => JSON.parse(JSON.stringify(ST)) };
   // for src/tools/learn-smoke.js (a headless browser run of every step)
-  Object.defineProperty(PU.learn, '_t', { value: { S, TYPES, startStep, finish, next, hint, board } });
+  Object.defineProperty(PU.learn, '_t', { value: { S, TYPES, startStep, finish, next, hint, board, LG, LESSONS } });
   renderHome();
 })();

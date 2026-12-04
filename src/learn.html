@@ -4,11 +4,25 @@
       <div class="op-title lrn-title"><strong id="lrnTitle">Learn</strong><span class="pill" id="lrnSide" hidden></span></div>
       <div class="board-frame"><div class="board" id="lrnBoard" role="grid" aria-label="Lesson board"></div></div>
       <div class="lrn-under"><div class="lrn-steps" id="lrnSteps" aria-label="Lesson steps"></div><span class="lrn-meter" id="lrnMeter" aria-live="polite"></span></div>
+      <!-- the buttons live under the board so they never move when the text above or beside them changes length -->
+      <div class="actions lrn-actions">
+        <button class="btn" id="lrnHint" type="button" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
+          Hint
+        </button>
+        <button class="btn" id="lrnRetry" type="button" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          Retry
+        </button>
+        <button class="btn primary" id="lrnCheck" type="button" hidden>Check</button>
+        <button class="btn primary" id="lrnNext" type="button" hidden>Next step</button>
+      </div>
     </section>
 
     <aside class="panel lrn-panel">
       <!-- home: sections and lessons -->
       <div id="lrnHome" class="lrn-homewrap">
+        <p class="lrn-welcome" id="lrnWelcome" hidden><b>Welcome to Pawn Up!</b> New to chess? Start with the first lesson under Chess basics: it takes about two minutes.</p>
         <div class="card lrn-hero">
           <div>
             <h2>Learn</h2>
@@ -27,18 +41,6 @@
           <div class="fb-body" id="lrnNoteBody"></div>
         </div>
         <div class="lrn-quiz" id="lrnQuiz" hidden></div>
-        <div class="actions lrn-actions">
-          <button class="btn" id="lrnHint" type="button" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
-            Hint
-          </button>
-          <button class="btn" id="lrnRetry" type="button" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-            Retry
-          </button>
-          <button class="btn primary" id="lrnCheck" type="button" hidden>Check</button>
-          <button class="btn primary" id="lrnNext" type="button" hidden>Next step</button>
-        </div>
         <div class="card lrn-done" id="lrnDone" hidden></div>
         <div class="card guide">
           <h2>How lessons work</h2>
