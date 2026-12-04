@@ -172,7 +172,16 @@ if (CENSUS) {
 }
 
 // ---------- allocation ----------
-const usedGames = new Set(), chosen = [];
+const usedGames = new Set(), usedPos = new Set(), chosen = [];
+let dupes = 0;
+// Two puzzles are the same if they start from the same position (board, side, castling, en passant; not the move
+// counters) or if the position you are shown after the opponent's move is the same.
+const { Chess } = require('../vendor/chess.min.js');
+function posKeys(it) {
+  const g = new Chess(it[1]), u = it[2].split(' ')[0];
+  g.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
+  return ['s:' + it[1].split(' ').slice(0, 4).join(' '), 'a:' + g.fen().split(' ').slice(0, 4).join(' ')];
+}
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const candList = (cell) => shuffle(cell.old.slice()).concat(shuffle(cell.t1.items.slice()), shuffle(cell.t2.items.slice()), shuffle(cell.t3.items.slice()));
 const tierCount = { old: 0, 1: 0, 2: 0, 3: 0 };
@@ -226,6 +235,10 @@ for (const b of BUCKETS) {
       while (need > 0 && e.list.length) {
         const it = e.list.shift();
         if (it[5] && usedGames.has(gameKey(it[5]))) continue;
+        // the same position and solution can appear under two ids (different games): keep one
+        const pk = posKeys(it);
+        if (pk.some((k) => usedPos.has(k))) { dupes++; continue; }
+        pk.forEach((k) => usedPos.add(k));
         if (it[5]) usedGames.add(gameKey(it[5]));
         chosen.push(it); need--; e.taken++;
         const cl = cells.get(b + '|' + ph + '|' + e.c);
@@ -260,5 +273,5 @@ console.log('tactic types (all):', top(all.cat, all.total, 30));
 const win = report.filter(([b]) => b >= 400 && b < 600);
 const wt = win.reduce((s, [, g]) => s + g.total, 0);
 console.log('400-599:', wt, 'puzzles;', PHASES.map((p) => p + ' ' + pct(win.reduce((s, [, g]) => s + (g.phase[p] || 0), 0), wt).trim()).join(', '));
-console.log('old ids kept', fromOld, 'of', OLD.size, '· by tier', JSON.stringify(tierCount), '· games unique', usedGames.size);
+console.log('old ids kept', fromOld, 'of', OLD.size, '· by tier', JSON.stringify(tierCount), '· games unique', usedGames.size, '· duplicate positions skipped', dupes);
 console.log('wrote', chosen.length, 'puzzles,', (json.length / 1e6).toFixed(2) + 'MB ->', out);
