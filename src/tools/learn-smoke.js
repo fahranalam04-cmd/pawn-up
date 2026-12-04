@@ -20,8 +20,36 @@ const test = `
   try {
     const PU = window.PU, T = PU.learn._t;
     PU.showView('learn');
+    const until = async (f, ms) => { const t = performance.now(); while (!f() && performance.now() - t < (ms || 8000)) await sleep(50); return f(); };
     const tiles = document.querySelectorAll('#lrnSections .lrn-tile').length;
-    out.home = { tiles, sections: document.querySelectorAll('#lrnSections .lrn-sec').length, summary: document.getElementById('lrnSummary').textContent };
+    const first = document.querySelector('#lrnSections .lrn-tile');
+    out.home = { tiles, sections: document.querySelectorAll('#lrnSections .lrn-sec').length, summary: document.getElementById('lrnSummary').textContent,
+      firstSection: document.querySelector('#lrnSections .lrn-sec h3').textContent, welcome: !document.getElementById('lrnWelcome').hidden,
+      startTags: document.querySelectorAll('.lrn-start').length, startOnFirst: !!first.querySelector('.lrn-start') && first.dataset.lesson === PU.learn.lessons[0].id };
+
+    // the buttons stay in one place: page position of Next and Hint across very different states of different lessons
+    const pos = [];
+    const note = () => document.getElementById('lrnNoteBody').textContent;
+    const sample = (label) => {
+      const r = (id) => { const e = document.getElementById(id); if (e.hidden) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left + scrollX), Math.round(b.top + scrollY), Math.round(b.width)]; };
+      pos.push({ label, next: r('lrnNext'), hint: r('lrnHint'), retry: r('lrnRetry'), check: r('lrnCheck'), under: Math.round(document.querySelector('.lrn-under').getBoundingClientRect().top + scrollY) });
+    };
+    await PU.learn.open('cb-check'); await sleep(50);
+    T.startStep(0); await sleep(30); sample('info (long intro)');
+    T.startStep(1); await sleep(30); sample('task start'); T.hint && await T.hint(); sample('after hint');
+    T.TYPES['play-best'].move('e1', 'f2'); await sleep(30); sample('task solved');
+    await PU.learn.open('cb-mate'); await sleep(50);
+    T.startStep(0); await sleep(30); sample('quiz start'); T.TYPES.quiz.answer(0); await sleep(20); sample('quiz wrong');
+    T.TYPES.quiz.answer(1); await sleep(20); sample('quiz right (long explanation)');
+    T.startStep(3); await sleep(30); sample('mate-in start'); T.TYPES['mate-in'].move('b1', 'b2'); await sleep(900); sample('mate-in wrong'); T.TYPES['mate-in'].move('b1', 'b8'); await sleep(30); sample('mate-in solved');
+    await PU.learn.open('safe-hanging'); await sleep(200); sample('find-squares'); T.TYPES['find-squares'].check(); sample('find-squares miss');
+    await PU.learn.open('coords'); await sleep(50); sample('coords start');
+    out.layout = { w: innerWidth, pos };
+    const same = (k, i) => pos.filter((p) => p[k]).every((p) => p[k][i] === pos.find((q) => q[k])[k][i]);
+    out.layout.stable = same('next', 0) && same('next', 1) && same('hint', 0) && same('hint', 1) && same('retry', 1) && same('check', 1) && pos.filter((p) => p.next).length >= 4;
+    out.layout.nextTops = [...new Set(pos.filter((p) => p.next).map((p) => p.next.join(',')))];
+    out.layout.nextBelowBoard = pos.every((p) => !p.next || p.next[1] > p.under);
+    if (location.hash === '#narrow') { out.lessons = []; out.narrowOnly = true; out.state = PU.learn.state(); const pre0 = document.createElement('pre'); pre0.id = 'smoke'; pre0.textContent = JSON.stringify(out); document.body.appendChild(pre0); return; }
     for (const l of PU.learn.lessons) {
       await PU.learn.open(l.id);
       await sleep(50);
@@ -40,6 +68,21 @@ const test = `
             if (!T.S.stepDone) out.errors.push(l.id + ' step ' + (i + 1) + ': answer did not finish the step');
           }
           if (st.type === 'quiz') { T.TYPES.quiz.answer(st.answer); if (!T.S.stepDone) out.errors.push(l.id + ' quiz not done'); }
+          if (st.type === 'collect') {
+            // the shortest plan, played through the page's own move handler
+            const plan = T.LG.collectPlan(T.S.g.fen(), T.S.side, T.S.extra.left, 10);
+            if (!plan) out.errors.push(l.id + ' step ' + (i + 1) + ': collect has no plan');
+            else { plan.forEach((u) => { if (!T.S.stepDone) T.TYPES.collect.move(u.slice(0, 2), u.slice(2, 4), u[4]); }); }
+            if (!T.S.stepDone) out.errors.push(l.id + ' step ' + (i + 1) + ': collect plan did not finish the step');
+          }
+          if (st.type === 'play-best' && !st.puzzleId && (st.accept || st.moves)) {
+            // fixed play-best steps: play the accepted move (or the line, waiting for the opponent's set-up move)
+            await until(() => T.S.waiting, 4000);
+            const u = st.accept ? st.accept[0] : st.moves[st.moves.length - 1];
+            T.TYPES['play-best'].move(u.slice(0, 2), u.slice(2, 4), u[4]);
+            await sleep(60);
+            if (!T.S.stepDone) out.errors.push(l.id + ' step ' + (i + 1) + ': accepted answer ' + u + ' did not finish the step');
+          }
           if (st.type === 'find-squares' && !st.followUp) {
             st.answer.forEach((sq) => T.TYPES['find-squares'].square(sq));
             T.TYPES['find-squares'].check();
@@ -57,8 +100,23 @@ const test = `
       out.lessons.push(rec);
     }
     out.state = PU.learn.state();
+    // the profile is no longer new once a lesson is saved: the welcome line and the Start here tag go away
+    PU.learn.home();
+    out.homeAfter = { welcome: !document.getElementById('lrnWelcome').hidden, startTags: document.querySelectorAll('.lrn-start').length };
+    // the success text matches the move that was played: a king move is not "the little pawn move", a pawn move is luft
+    await PU.learn.open('mate-backrank'); T.startStep(2); await sleep(30);
+    T.TYPES['play-best'].move('g8', 'f8'); await sleep(30);
+    const kingText = note();
+    T.startStep(2); await sleep(30);
+    T.TYPES['play-best'].move('h7', 'h6'); await sleep(30);
+    const pawnText = note();
+    out.success = { done: T.S.stepDone, king: /Stepping the king/.test(kingText) && !/little pawn move/.test(kingText), pawn: /little pawn move/.test(pawnText) && /h7/.test(pawnText) };
+    // a hint ladder never repeats itself: duplicate entries are skipped
+    T.startStep(0); await sleep(30);
+    T.S.step.hints = ['Same words.', 'same words.', 'A different hint.'];
+    await T.hint(); const h1 = note(); await T.hint(); const h2 = note();
+    out.dedupe = { first: /Same words/.test(h1), second: /A different hint/.test(h2), pen: T.S.stepPen };
     // play moves through the page's own handlers, as a user would
-    const until = async (f, ms) => { const t = performance.now(); while (!f() && performance.now() - t < (ms || 8000)) await sleep(50); return f(); };
     const playSan = (type, san) => { const m = new Chess(T.S.g.fen()).move(san); T.TYPES[type].move(m.from, m.to, m.promotion); };
     // 1) a whole opening line (Legal's trap, you are White)
     await PU.learn.open('trap-legal'); T.startStep(0);
@@ -139,12 +197,26 @@ html = html.replace(/<\/body>|$/, (m) => test + m);
 fs.writeFileSync(page, html);
 
 const browser = process.argv[2] || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));
-const dom = execFileSync(browser, ['--headless=new', '--disable-gpu', '--virtual-time-budget=60000', '--no-first-run', '--user-data-dir=' + path.join(tmp, 'profile'), '--dump-dom', 'file:///' + page.replace(/\\/g, '/')], { maxBuffer: 64 * 1024 * 1024, timeout: 180000 }).toString();
-const m = /<pre id="smoke">([\s\S]*?)<\/pre>/.exec(dom);
+// a fresh browser profile each time (so Learn sees a brand-new user). Run 1: desktop width, everything. Run 2: phone width, layout only.
+function run(size, hash) {
+  const dom = execFileSync(browser, ['--headless=new', '--disable-gpu', '--virtual-time-budget=60000', '--no-first-run', '--window-size=' + size, '--user-data-dir=' + fs.mkdtempSync(path.join(tmp, 'profile-')), '--dump-dom', 'file:///' + page.replace(/\\/g, '/') + hash], { maxBuffer: 64 * 1024 * 1024, timeout: 180000 }).toString();
+  const m = /<pre id="smoke">([\s\S]*?)<\/pre>/.exec(dom);
+  if (!m) return null;
+  return JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+}
+const r = run('1280,900', '');
+const rn = run('420,900', '#narrow');
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
-if (!m) { console.log('no smoke output (page did not finish)'); process.exit(1); }
-const r = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
-console.log('home:', JSON.stringify(r.home));
+if (!r || !rn) { console.log('no smoke output (page did not finish)'); process.exit(1); }
+for (const [name, x] of [['desktop', r], ['phone', rn]]) {
+  console.log('layout ' + name + ' (' + x.layout.w + 'px wide): Next/Hint/Retry/Check stay put = ' + x.layout.stable + ' | Next positions seen: ' + JSON.stringify(x.layout.nextTops) + ' | Next below the board: ' + x.layout.nextBelowBoard);
+  if (!x.layout.stable) console.log('  ' + JSON.stringify(x.layout.pos));
+}
+const layoutOK = r.layout.stable && rn.layout.stable && r.layout.nextBelowBoard && rn.layout.nextBelowBoard && !rn.errors.length;
+console.log('home:', JSON.stringify(r.home), '| after a lesson is saved:', JSON.stringify(r.homeAfter));
+const newOK = r.home.firstSection === 'Chess basics' && r.home.welcome && r.home.startTags === 1 && r.home.startOnFirst && r.homeAfter && !r.homeAfter.welcome && r.homeAfter.startTags === 0;
+console.log('success text by move:', JSON.stringify(r.success), '| hint dedupe:', JSON.stringify(r.dedupe));
+const textOK = r.success && r.success.done && r.success.king && r.success.pawn && r.dedupe && r.dedupe.first && r.dedupe.second && r.dedupe.pen === 2;
 r.lessons.forEach((l) => console.log((l.done ? 'ok  ' : 'BAD ') + l.id.padEnd(16) + ' ' + l.steps + ' steps: ' + l.types));
 console.log('errors:', r.errors.length ? '\n  ' + r.errors.join('\n  ') : 'none');
 console.log('line (Legal\'s trap):', JSON.stringify(r.line));
@@ -153,4 +225,6 @@ console.log('puzzle (mate in 2):', JSON.stringify(r.puzzle));
 console.log('saved state lessons:', Object.keys(r.state.lessons).length, '| engine drill:', JSON.stringify(r.engine), '| puzzles stub:', JSON.stringify(r.stub), 'practice ->', JSON.stringify(r.practiced), '| keys:', JSON.stringify(r.keys), '| hints:', JSON.stringify(r.hints));
 const played = r.line && r.line.done && r.line.mate && r.punish && r.punish.sawMate && r.punish.waiting && r.punish.restoredPlies === 5 && r.puzzle && r.puzzle.done && r.engine && r.engine.moved && r.stub && r.stub.usedStub && r.stub.backRank && r.keys && r.keys.hint && r.keys.cursor && r.keys.marked && r.hints && r.hints.pen === r.hints.texts + 1 && r.hints.arrows > 0 && r.hints.free;
 console.log(played ? 'PLAYED FLOWS OK' : 'PLAYED FLOWS FAILED');
-process.exitCode = r.errors.length || r.lessons.some((l) => !l.done || !l.steps) || !played ? 1 : 0;
+console.log(layoutOK ? 'LAYOUT OK' : 'LAYOUT FAILED', '|', newOK ? 'NEW-PROFILE OK' : 'NEW-PROFILE FAILED', '|', textOK ? 'TEXT OK' : 'TEXT FAILED');
+if (rn.errors.length) console.log('phone errors:\n  ' + rn.errors.join('\n  '));
+process.exitCode = r.errors.length || r.lessons.some((l) => !l.done || !l.steps) || !played || !layoutOK || !newOK || !textOK ? 1 : 0;
