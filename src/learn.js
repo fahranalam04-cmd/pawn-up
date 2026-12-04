@@ -1110,6 +1110,7 @@
   const SIDE = { w: 'White', b: 'Black' };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const mv = (n) => n + (n === 1 ? ' move' : ' moves');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const sfx = (k) => { try { PU.sfx[k](); } catch (e) {} };
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -1690,7 +1691,7 @@
       S.userMoves++;
       S.waiting = false;
       const v = LG.checkStep(st, { g: S.g, userMoves: S.userMoves });
-      if (v.result === 'success') return stepOK(P('Checkmate! ' + esc(m.san) + (st.n > 1 ? ' finished it in ' + S.userMoves + ' moves.' : '')));
+      if (v.result === 'success') return stepOK(P('Checkmate! ' + esc(m.san) + (st.n > 1 ? ' finished it in ' + mv(S.userMoves) + '.' : '')));
       if (v.result === 'fail') return stepFail(P(v.reason === 'stalemate' ? 'Stalemate! The king had no legal move but was not in check, so it is a draw.' : v.reason === 'repetition' ? 'Draw by repetition.' : v.reason === 'draw' || v.reason === 'insufficient' ? 'That position is a draw.' : 'That was ' + st.n + ' moves and it is not checkmate yet.'));
       if (v.result === 'miss') {
         const ks = S.g.moves({ verbose: true }).filter((x) => x.piece === 'k').map((x) => x.to);
@@ -1832,7 +1833,7 @@
         if (goal.star3 && S.userMoves > goal.star3) extra = goal.star2 && S.userMoves > goal.star2 ? 2 : 1;
         S.stepPen += extra;
         const hm = S.g.history({ verbose: true }), pm = hm.length ? hm[hm.length - 1].promotion : null;
-        const what = v.reason === 'mate' ? 'Checkmate in ' + S.userMoves + ' moves!' : v.reason === 'caught' ? 'You caught the pawn. Draw secured!' : 'A new ' + (pm === 'r' ? 'rook' : 'queen') + ', safely made. That wins.';
+        const what = v.reason === 'mate' ? 'Checkmate in ' + mv(S.userMoves) + '!' : v.reason === 'caught' ? 'You caught the pawn. Draw secured!' : 'A new ' + (pm === 'r' ? 'rook' : 'queen') + ', safely made. That wins.';
         stepOK(P(what + (extra && goal.star3 ? ' Next time, try to finish within ' + goal.star3 + ' moves.' : '')));
         return true;
       }
@@ -2017,8 +2018,8 @@ const tok = S.token;
       board.arrows = [];
       meter('Moves: ' + S.userMoves + ' of ' + S.extra.n);
       const v = LG.checkStep(Object.assign({}, st, { n: S.extra.n }), { at: to, userMoves: S.userMoves });
-      if (v.result === 'success') return stepOK(P('There in ' + S.userMoves + (S.userMoves === 1 ? ' move' : ' moves') + ': the fastest way.'));
-      if (v.result === 'fail') return stepFail(P(v.reason === 'slow' ? 'You got there in ' + S.userMoves + ' moves, but it can be done in ' + S.extra.n + '.' : 'That’s ' + S.extra.n + ' moves and the knight isn’t there yet.'));
+      if (v.result === 'success') return stepOK(P('There in ' + mv(S.userMoves) + ': the fastest way.'));
+      if (v.result === 'fail') return stepFail(P(v.reason === 'slow' ? 'You got there in ' + mv(S.userMoves) + ', but it can be done in ' + S.extra.n + '.' : 'That’s ' + S.extra.n + ' moves and the knight isn’t there yet.'));
     },
     hints: (st) => ['Plan backwards: the marked squares can jump straight to ' + st.to + '. Can you reach one of them?'],
     hintMarks(n) {
