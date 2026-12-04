@@ -24,6 +24,9 @@
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const pcSpan = (code) => '<span class="pc ' + code + '"></span>';
+  // The Play tab is not on screen (the game and the bot's pending move carry on, but nothing speaks or plays a sound)
+  const quietNow = () => document.body.dataset.view !== 'play';
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 
   const SVG = (d, extra) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + (extra || '') + '>' + d + '</svg>';
   const UI = {
@@ -678,6 +681,9 @@
       for (const x of items) { r -= w(x); if (r <= 0) return x; }
       return items[items.length - 1];
     }
+    // A bot nearly always promotes to a queen: queen x3, an under-promotion x0.15 (without this a bot under-promoted
+    // in about a quarter of its promotions, because the shallow search sees queen and rook as nearly equal)
+    const promoW = (u) => (u.length > 4 ? (u[4] === 'q' ? 3 : 0.15) : 1);
     const nonPawn = (g, c) => g.board().flat().reduce((s, p) => s + (p && p.color === c && p.type !== 'p' && p.type !== 'k' ? VAL[p.type] : 0), 0);
     // what a beginner's eye is drawn to: captures, checks, developing a piece, castling, the center pawns, an
     // attacked piece running away. Edge-pawn shuffles and early king walks look like nobody plays them.
@@ -691,6 +697,7 @@
       const home = x.me === 'w' ? '1' : '8';
       let p = 1;
       if (m.captured) p *= 2.2 + 0.25 * VAL[m.captured];
+      if (m.promotion) p *= promoW(uciOf(m));
       if (/[+#]/.test(m.san)) p *= 1.7;
       if (m.flags.includes('k') || m.flags.includes('q')) p *= 2.2;
       if ((m.piece === 'n' || m.piece === 'b') && m.from[1] === home) p *= 1.9;
@@ -745,7 +752,7 @@
         info.top = sc[0].v; info.second = sc.length > 1 ? sc[1].v : null;
         if (P.T <= 0) return { u: sc[0].u, info };
         const top = Math.max(...sc.map((s) => s.v));
-        return { u: pickWeighted(sc, (s) => Math.exp(-Math.min(1500, top - s.v) / P.T)).u, info };
+        return { u: pickWeighted(sc, (s) => Math.exp(-Math.min(1500, top - s.v) / P.T) * promoW(s.u)).u, info };
       }
       // up to 1000: the "plausible beginner" model. Candidates are the engine's top moves plus the natural
       // moves a beginner looks at (captures, checks, development...), all scored by the same shallow search.
@@ -789,24 +796,30 @@
     }
     // Human-like thinking time (log-normal: mostly quick, now and then a long think), in ms.
     // f: { legal, recapture, book, check, capture, close, swing, after } -> see docs/research/tech.md §2
+    // "close" = the top two moves score within a few centipawns, "swing" = the position's feel changed a lot since the
+    // bot's last move. The shallow searches of the low bots are noisy (their top two lines were "close" on about 60% of
+    // moves, so the long think fired all the time): bots up to 1000 need a much tighter gap and a bigger swing.
+    const isClose = (r, top, second) => top !== null && second !== null && top - second <= (r <= 1000 ? 6 : 30);
+    const isSwing = (r, top, prev) => top !== null && prev !== null && Math.abs(top - prev) >= (r <= 1000 ? 250 : 100);
     function thinkMs(r, f) {
-      const med = lerp([[700, 1600], [1000, 1200], [1600, 1200], [1800, 900]], r);
+      const low = r <= 1000;
+      const med = lerp([[250, 1200], [700, 1350], [1000, 1200], [1600, 1200], [1800, 900]], r);
       let c = 1;
       if (f.legal === 1) c = 0.25;
       else {
         if (f.recapture) c *= 0.4;
         if (f.book) c *= 0.5;
-        if (f.check) c *= 1.4;
-        if (f.legal >= 35 && f.capture) c *= 1.5;
-        if (f.close) c *= 1.7;
-        if (f.swing) c *= 1.8;
+        if (f.check) c *= low ? 1.2 : 1.4;
+        if (f.legal >= 35 && f.capture) c *= low ? 1.25 : 1.5;
+        if (f.close) c *= low ? 1.3 : 1.7;
+        if (f.swing) c *= low ? 1.4 : 1.8;
       }
-      c = Math.min(c, 2);   // the multipliers compound: keep even a tense think short enough to stay pleasant
+      c = Math.min(c, low ? 1.6 : 2);   // the multipliers compound: keep even a tense think short enough to stay pleasant
       const n = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
       const t = med * c * Math.exp(0.45 * n);
       return Math.round(Math.max(f.legal === 1 ? 300 : 400, Math.min(f.legal === 1 ? 700 : r <= 1000 ? 5000 : 7000, t)) + (f.after ? 300 + Math.random() * 300 : 0));
     }
-    return { params, pick, thinkMs, prior, humanError, context };
+    return { params, pick, thinkMs, isClose, isSwing, prior, humanError, context };
   }
   // BOT-BRAIN-END
   const Brain = makeBotBrain(Chess, Coach, (fen, o) => Engine.analyse(fen, o), bookEntry);
@@ -1270,11 +1283,19 @@
     const sys = window.speechSynthesis || null;
     let ct = null;               // the artifact tts namespace
     // 'pending' (asking the viewer, up to 10 s: say nothing meanwhile, so two voices never overlap),
-    // 'ready', 'none' (not in the claude.ai viewer: browser voices), 'off' (the viewer turned reading aloud off)
+    // 'ready', 'none' (not in the claude.ai viewer: browser voices), 'off' (the viewer turned reading aloud off for
+    // this page: stay silent, no browser-voice fallback), 'unavailable' (not available just now: speaker hidden).
+    // 'off' and 'unavailable' are re-checked on the viewer's next click or key press, they are never permanent.
     let state = window.claude && typeof window.claude.use === 'function' ? 'pending' : 'none';
     let busy = false, timer = 0;
+    let paused = false;          // the viewer pressed Stop (or no click has reached the page yet): needs a tap to go on
+    let latest = null;           // the last line asked for, to say it again from the speaker button's click
+    let curU = null;             // the browser utterance being spoken; events from older ones are ignored
+    let offAt = 0;
     const subs = [];
     const emit = () => subs.forEach((f) => { try { f(); } catch (e) {} });
+    const quiet = quietNow;   // the Play tab is not on screen: say nothing
+    const setOff = (why) => { state = why; offAt = Date.now(); busy = false; paused = false; emit(); };
     if (state === 'pending') {
       Promise.resolve().then(() => window.claude.use('tts')).then((t) => {
         if (!t) { state = 'none'; emit(); return; }
@@ -1282,13 +1303,20 @@
         try {
           t.onState((e) => {
             busy = e.state !== 'idle';
-            if (!busy && (e.reason === 'not_granted' || e.reason === 'unavailable')) state = 'off';
+            if (busy) paused = false;
+            else if (e.reason === 'viewer_stopped') paused = true;
+            else if (e.reason === 'not_granted') { setOff('off'); return; }
+            else if (e.reason === 'unavailable') { setOff('unavailable'); return; }
             emit();
           });
         } catch (e) {}
         emit();
       }, () => { state = 'none'; emit(); });
     }
+    // the viewer's next click or key press: try reading aloud again
+    const recheck = () => { if ((state === 'off' || state === 'unavailable') && ct && Date.now() - offAt > 1500) { state = 'ready'; emit(); } };
+    document.addEventListener('pointerdown', recheck, true);
+    document.addEventListener('keydown', recheck, true);
     if (sys && sys.addEventListener) sys.addEventListener('voiceschanged', () => emit());
     // browser voices, the most natural English ones first
     function sysVoices() {
@@ -1316,53 +1344,86 @@
       const v = list[Math.min(st.skip || 0, list.length - 1)];
       return v ? 's:' + v.voiceURI : null;
     }
+    // stop whichever engine is talking (each call is safe when that engine is idle)
+    const stopCt = () => { if (ct) { try { Promise.resolve(ct.stop()).catch(() => {}); } catch (e) {} } };
+    const stopSys = () => { curU = null; if (sys) try { sys.cancel(); } catch (e) {} };
     function stop() {
       clearTimeout(timer);
-      if (ct && busy) ct.stop().catch(() => {});
-      if (sys) try { sys.cancel(); } catch (e) {}
+      const was = busy;
+      busy = false;
+      stopCt(); stopSys();
+      if (was) emit();
     }
     function speakNow(text, c, force) {
-      if (!text || (!cfg.voiceOn && !force)) return;
+      if (!text || (!cfg.voiceOn && !force) || quiet()) return;
       c = c || coach();
       const st = VOICE_STYLE[c.id] || VOICE_STYLE.ada;
       const ch = choice(c);
-      if (state === 'pending' || state === 'off' || !ch) return;
-      text = text.slice(0, 600);
+      text = clipSpeech(text, 150);
+      if (!text) return;
+      latest = { text, c };
+      if (state === 'pending' || state === 'off' || state === 'unavailable' || !ch) return;
       if (ch.startsWith('c:')) {
-        if (state !== 'ready') return;
-        // a new speak() replaces the line still playing; every refusal is fine to skip (no gesture yet, busy,
-        // rate limited, replaced...). not_granted / unavailable: the viewer's choice, so stay silent, don't
-        // fall back to the browser voice
-        ct.speak(text, { voice: ch.slice(2), rate: st.crate, language: 'en' }).catch((e) => {
-          if (e && (e.code === 'not_granted' || e.code === 'unavailable')) { state = 'off'; emit(); }
-        });
+        if (state !== 'ready' || !ct) return;
+        stopSys();
+        // a new speak() replaces the line still playing. no_gesture / the viewer's Stop: wait for a tap on the
+        // speaker button (its click calls speak again). not_granted / unavailable: the viewer's choice, so stay
+        // silent, don't fall back to the browser voice. Other refusals (busy, rate limited, replaced) are skipped.
+        try {
+          ct.speak(text, { voice: ch.slice(2), rate: st.crate, language: 'en' }).catch((e) => {
+            const code = e && e.code;
+            if (code === 'not_granted') setOff('off');
+            else if (code === 'unavailable') setOff('unavailable');
+            else if (code === 'no_gesture' || (code === 'stopped' && e.reason === 'viewer_stopped')) { paused = true; emit(); }
+          });
+        } catch (e) {}
         return;
       }
       if (!sys) return;
       try {
-        sys.cancel();
+        stopCt();
+        stopSys();
         const u = new SpeechSynthesisUtterance(text);
         const v = sysVoices().find((x) => x.voiceURI === ch.slice(2));
         if (v) { u.voice = v; u.lang = v.lang; }
         u.rate = st.rate || 1; u.pitch = st.pitch || 1;
-        u.onstart = () => { busy = true; emit(); };
-        u.onend = u.onerror = () => { busy = false; emit(); };
+        // events of an utterance that was cancelled or replaced arrive late: they must not touch the new one's state
+        u.onstart = () => { if (u === curU) { busy = true; emit(); } };
+        u.onend = u.onerror = () => { if (u === curU) { curU = null; busy = false; emit(); } };
+        curU = u;
         sys.speak(u);
-      } catch (e) {}
+      } catch (e) { curU = null; busy = false; }
     }
     return {
       get state() { return state; },
       get busy() { return busy; },
+      get paused() { return paused; },
       get sys() { return !!sys; },
       sysVoices, isNatural, choice, stop,
       speak(text, c, force) { clearTimeout(timer); speakNow(text, c, force); },
       // for review stepping: only speak once the viewer stops on a move for a moment
       soon(text, c, ms) { clearTimeout(timer); if (text) timer = setTimeout(() => speakNow(text, c), ms || 450); },
+      // the speaker button was tapped while paused: say the latest line again, straight from that click
+      resume() { paused = false; clearTimeout(timer); if (latest) speakNow(latest.text, latest.c, true); emit(); },
       canSpeak() { return state === 'ready' || state === 'pending' || (state === 'none' && !!sys); },
       onChange(f) { subs.push(f); }
     };
   })();
+  // the words of one spoken line: at most max characters, ending at a sentence end or else a word end, never mid-word
+  function clipSpeech(t, max) {
+    t = String(t || '').replace(/\s+/g, ' ').trim();
+    if (t.length <= max) return t;
+    const cut = t.slice(0, max + 1);
+    let end = -1, m;
+    const re = /[.!?](?=\s|$)/g;
+    while ((m = re.exec(cut))) if (m.index + 1 <= max) end = m.index + 1;
+    if (end >= 20) return cut.slice(0, end).trim();
+    const sp = cut.lastIndexOf(' ');
+    const out = (sp >= 20 ? cut.slice(0, sp) : cut.slice(0, max)).replace(/[\s,;:(\-–—]+$/, '');
+    return /[.!?]$/.test(out) ? out : out + '.';
+  }
   const speak = (text, c) => Voice.speak(speechText(text), c);
+  document.addEventListener('pu:view', (e) => { if (e.detail !== 'play') Voice.stop(); });
   // spoken form of a line: no markup, chess moves in words ("Nxe5" -> "knight takes e5")
   const PW = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' };
   function speechText(s) {
@@ -1381,11 +1442,13 @@
       }).replace(/\s+/g, ' ').trim();
   }
   // the first sentence of a block of explanation, for speaking
-  const firstSentence = (h) => { const t = speechText(h); const m = /^(.{12,200}?[.!?])(\s|$)/.exec(t); return m ? m[1] : t.slice(0, 200); };
+  // (already in spoken form: speechText has run on it once, so the caller must not run it again)
+  const firstSentence = (h) => { const t = speechText(h); const m = /^(.{12,150}?[.!?])(\s|$)/.exec(t); return m ? m[1] : clipSpeech(t, 150); };
   function renderVoice() {
     const can = Voice.canSpeak() || Voice.state === 'off';
     $('voiceRow').hidden = !can;
     $('voiceNote').hidden = can;
+    $('voiceNote').textContent = Voice.state === 'unavailable' ? 'Reading aloud isn’t available right now. It will be offered again when it is.' : 'This browser can’t speak out loud. Try Microsoft Edge or Chrome.';
     if (!can) return;
     $('optVoice').checked = !!cfg.voiceOn;
     const cur = Voice.choice(coach());
@@ -1398,7 +1461,7 @@
     $('voiceTest').disabled = !cfg.voiceOn || Voice.state === 'off';
     $('voiceTest').textContent = Voice.busy ? 'Stop' : 'Preview';
     const note = Voice.state === 'off' ? 'Reading aloud is turned off for this page. You can turn it back on in the page’s Permissions menu.'
-      : Voice.state === 'pending' ? 'Checking for natural voices…' : '';
+      : Voice.state === 'pending' ? 'Checking for natural voices…' : (Voice.paused && cfg.voiceOn) ? 'Voice paused. Press Preview or the speaker button to start it again.' : '';
     $('voiceState').textContent = note;
     $('voiceState').hidden = !note;
   }
@@ -1414,17 +1477,22 @@
       const show = Voice.canSpeak();
       b.hidden = !show;
       if (!show) return;
-      const k = Voice.busy ? 'stop' : cfg.voiceOn ? 'on' : 'off';
-      b.innerHTML = SPK[k];
+      const k = Voice.busy ? 'stop' : cfg.voiceOn && Voice.paused ? 'paused' : cfg.voiceOn ? 'on' : 'off';
+      b.innerHTML = k === 'paused' ? SPK.on : SPK[k];
       b.dataset.k = k;
-      const label = k === 'stop' ? 'Stop speaking' : k === 'on' ? 'Coach voice on (click to mute)' : 'Coach voice off (click to turn on)';
+      const label = k === 'stop' ? 'Stop speaking' : k === 'paused' ? 'Voice paused: tap to hear the coach again' : k === 'on' ? 'Coach voice on (click to mute)' : 'Coach voice off (click to turn on)';
       b.title = label; b.setAttribute('aria-label', label);
       b.classList.toggle('muted', k === 'off');
+      b.classList.toggle('paused', k === 'paused');
+      const hint = $(id.replace('Voice', 'Hint'));
+      if (hint) hint.hidden = k !== 'paused';
     });
   }
   Voice.onChange(() => { renderVoiceBtns(); if (mode === 'setup') renderVoice(); });
   ['pCoachVoice', 'rvCoachVoice'].forEach((id) => $(id).addEventListener('click', () => {
-    if ($(id).dataset.k === 'stop') { Voice.stop(); return; }
+    const k = $(id).dataset.k;
+    if (k === 'stop') { Voice.stop(); return; }
+    if (k === 'paused') { Voice.resume(); renderVoiceBtns(); return; }   // speaks again right here, inside the click
     cfg.voiceOn = !cfg.voiceOn; saveCfg();
     if (!cfg.voiceOn) Voice.stop();
     renderVoiceBtns();
@@ -1448,6 +1516,7 @@
   let G = null;           // the game being played
   let R = null;           // the game being reviewed
   let turnToken = 0;
+  let pendingStart = null;  // a drill or opening game waiting for "Start? Your current game will end."
   // finished analyses by FEN, so the training wheels can use the engine's verdict without waiting for it
   const done = new Map();
   const peek = (fen) => done.get(fen) || null;
@@ -1470,7 +1539,13 @@
     chip.lastElementChild.textContent = s === 'loading' ? 'Starting Stockfish…' : s === 'ready' ? (kind === 'slow' ? 'Stockfish 10 ready (slow mode)' : 'Stockfish 19 ready') : 'The engine couldn’t start. Reload the page to try again.';
   });
 
+  // the one-line summary beside "Customise", so the folded settings are still visible
+  function renderCustomSum() {
+    const on = ASSISTS.filter(([k]) => assistOn(k)).length;
+    $('customSum').textContent = coach().name + ' · voice ' + (cfg.voiceOn ? 'on' : 'off') + ' · ' + (on ? on + ' of ' + ASSISTS.length + ' assists on' : 'no assists');
+  }
   function renderAssistToggles() {
+    renderCustomSum();
     $('optHints').checked = cfg.hints; $('optFeedback').checked = cfg.feedback; $('optCoach').checked = cfg.coach;
     $('optTakebacks').checked = cfg.takebacks; $('optEval').checked = cfg.evalbar; $('optThreats').checked = cfg.threats;
     document.querySelectorAll('#wheelsSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.wheels === cfg.wheels)));
@@ -1480,11 +1555,13 @@
     const b = BOT[cfg.bot];
     $('botHero').innerHTML = botAv(b) + '<div><h2>' + esc(b.name) + '</h2><span class="r">Rating ' + rText(b) + ' · ' + esc(b.tag) + '</span></div>';
     $('botBio').textContent = b.bio;
+    $('playBtn').textContent = 'Play vs ' + b.name;
     $('botGroups').innerHTML = GROUPS.map(([label, lo, hi]) => '<div><div class="label">' + label + '</div><div class="bot-grid">' +
-      BOTS.filter((x) => x.r >= lo && x.r < hi).map((x) => '<button class="bot-tile" type="button" data-bot="' + x.id + '" aria-pressed="' + (x.id === cfg.bot) + '" title="' + esc(x.name) + ' (' + rText(x) + '): ' + esc(x.tag) + '">' + botAv(x) + rText(x) + '</button>').join('') +
+      BOTS.filter((x) => x.r >= lo && x.r < hi).map((x) => '<button class="bot-tile" type="button" data-bot="' + x.id + '" aria-pressed="' + (x.id === cfg.bot) + '" aria-label="' + esc(x.name) + ', ' + rText(x) + '" title="' + esc(x.name) + ' (' + rText(x) + '): ' + esc(x.tag) + '">' + botAv(x) + rText(x) + '</button>').join('') +
       '</div></div>').join('');
     $('coachPick').innerHTML = COACHES.map((c) => '<button class="coach-tile" type="button" data-coach="' + c.id + '" aria-pressed="' + (c.id === cfg.coachId) + '"><span class="coach-av">' + c.av + '</span><span><b>' + esc(c.name) + '</b><small>' + esc(c.style) + '</small></span></button>').join('');
     $('coachBio').textContent = coach().bio;
+    $('customDet').open = !!cfg.customOpen;
     renderVoice();
     document.querySelectorAll('#colorSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.color === cfg.color)));
     renderAssistToggles();
@@ -1493,7 +1570,7 @@
     $('recentList').innerHTML = games.slice(0, 6).map((r) => {
       const b2 = BOT[r.bot] || BOTS[0];
       const res = r.winner === r.you ? 'win' : r.winner ? 'loss' : 'draw';
-      return '<div class="recent-row">' + botAv(b2) + '<span class="meta"><b>' + esc(b2.name) + '</b> · ' + (r.drill ? esc(r.drill) : 'you played ' + SIDE[r.you]) + ' · ' + Math.ceil(r.moves.length / 2) + ' moves' + (r.ua ? ' <span class="ua-badge sm">Unassisted</span>' : '') + '</span>' +
+      return '<div class="recent-row">' + botAv(b2) + '<span class="meta"><b>' + esc(b2.name) + '</b> · ' + (r.drill ? esc(r.drill) : 'you played ' + SIDE[r.you]) + ' · ' + plural(Math.ceil(r.moves.length / 2), 'move') + (r.ua ? ' <span class="ua-badge sm">Unassisted</span>' : '') + '</span>' +
         '<span class="res ' + res + '">' + (res === 'win' ? 'Won' : res === 'loss' ? 'Lost' : 'Draw') + '</span><button class="btn sm" type="button" data-review="' + r.id + '">Review</button></div>';
     }).join('');
     // show the chosen bot across the board while choosing
@@ -1509,7 +1586,9 @@
   }
   $('botGroups').addEventListener('click', (e) => { const t = e.target.closest('[data-bot]'); if (!t) return; cfg.bot = t.dataset.bot; saveCfg(); renderSetup(); });
   $('coachPick').addEventListener('click', (e) => { const t = e.target.closest('[data-coach]'); if (!t) return; cfg.coachId = t.dataset.coach; saveCfg(); renderSetup(); speak(coach().start); });
-  $('optVoice').addEventListener('change', (e) => { cfg.voiceOn = e.target.checked; saveCfg(); renderVoice(); renderVoiceBtns(); if (cfg.voiceOn) speak(coach().start); else Voice.stop(); });
+  // the Customise section remembers whether it was open
+  $('customDet').addEventListener('toggle', () => { const o = $('customDet').open; if (o !== !!cfg.customOpen) { cfg.customOpen = o; saveCfg(); } });
+  $('optVoice').addEventListener('change', (e) => { cfg.voiceOn = e.target.checked; saveCfg(); renderVoice(); renderVoiceBtns(); renderCustomSum(); if (cfg.voiceOn) speak(coach().start); else Voice.stop(); });
   $('voiceSel').addEventListener('change', (e) => { cfg.voice2[cfg.coachId] = e.target.value; saveCfg(); speak(pick(coach().say.best) + ' ' + pick(coach().say.great)); });
   $('voiceTest').addEventListener('click', () => { if (Voice.busy) Voice.stop(); else speak(coach().start); });
   $('colorSeg').addEventListener('click', (e) => { const t = e.target.closest('[data-color]'); if (!t) return; cfg.color = t.dataset.color; saveCfg(); renderSetup(); });
@@ -1650,12 +1729,18 @@
     Engine.boot();
     const col = opt.you || cfg.color;
     const you = col === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : col;
+    const ended = abandonGame();   // a game still in progress ends here (kept for review only if both sides had played a little)
     hideWarn();
+    $('pSwitch').hidden = true; pendingStart = null;
+    pendingResume = false;
+    reviewToken++; Engine.cancel('review');   // a review still being worked out stops here
+    Voice.stop();
     Engine.cancel('bot'); cancelCoach();
     G = newGameRecord(you, startSans, opt);
     turnToken++;
     R = null;
     showPanel('game');
+    if (ended) showNote('Your unfinished game vs ' + ended.name + ' was ended' + (ended.kept ? ' and counted as a resignation.' : '.'));
     pBoard.flip = you === 'b';
     pBoard.arrows = []; pBoard.badge = null; pBoard.hints = []; pBoard.premove = null; pBoard.clearAnno();
     $('overCard').hidden = true;
@@ -1671,6 +1756,45 @@
     saveCur();
     nextTurn();
   }
+  // a short, non-modal note at the top of the game panel
+  let noteTimer = 0;
+  function showNote(text) {
+    const el = $('pNote');
+    el.textContent = text; el.hidden = false;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { el.hidden = true; }, 7000);
+  }
+  // A game in progress is ended (a new game, a drill, or an opening is taking its place). It is kept as a lost-by-
+  // resignation game (and counts for the bot's adaptive offer) only when both sides had made at least 2 moves;
+  // shorter ones are just dropped. -> { name, kept } or null when there was nothing in progress
+  function abandonGame() {
+    const g = G;
+    if (!g || g.over) return null;
+    const side = (c) => g.moves.filter((u, i) => g.fens[i].split(' ')[1] === c).length;
+    const kept = side(g.you) >= 2 && side(other(g.you)) >= 2;
+    Engine.cancel('bot');
+    turnToken++;
+    g.thinking = false;
+    if (kept) {
+      g.over = { winner: other(g.you), reason: 'resignation' };
+      saveRecord(g, g.over, 'loss');
+    } else {
+      g.over = { winner: null, reason: 'abandoned' };
+      store.del('pawnup.play.cur');
+    }
+    return { name: BOT[g.bot].name, kept };
+  }
+  // start a game, asking first when one is in progress and has had some moves ("Start the drill? Your current game will end.")
+  function requestStart(startSans, opt, what) {
+    const busyGame = mode === 'game' && G && !G.over && G.moves.length > 0;
+    if (!busyGame) { startGame(startSans, opt); return; }
+    pendingStart = { startSans, opt };
+    $('pSwitchTxt').textContent = 'Start ' + (what || 'the new game') + '? Your current game vs ' + BOT[G.bot].name + ' will end.';
+    $('pSwitch').hidden = false;
+    $('pSwitchGo').focus({ preventScroll: true });
+  }
+  $('pSwitchGo').addEventListener('click', () => { const p = pendingStart; $('pSwitch').hidden = true; pendingStart = null; if (p) startGame(p.startSans, p.opt); });
+  $('pSwitchNo').addEventListener('click', () => { $('pSwitch').hidden = true; pendingStart = null; });
   function lastMoveOf(rec) {
     const u = rec.moves[rec.moves.length - 1];
     return u ? { from: u.slice(0, 2), to: u.slice(2, 4) } : null;
@@ -1722,7 +1846,7 @@
   const CHAT_ODDS = { took: 0.75, lost: 0.5, castle: 0.5, check: 0.4, open: 0.85, endgame: 0.8, qtrade: 0.85, spot: 0.9, fast: 0.8 };
   const CHAT_ONCE = ['open', 'endgame', 'qtrade', 'confident', 'nervous', 'fast', 'takeback'];
   function botSay(events) {
-    if (!G || !events.length) return;
+    if (!G || !events.length || quietNow()) return;   // not on the Play tab: the bot keeps quiet
     const ply = G.moves.length;
     const ok = events.filter(([k]) => {
       const pr = CHAT_PRI[k] || 1;
@@ -1751,7 +1875,7 @@
       if (info.top <= -300 && !(G.botEval <= -200)) ev.push(['nervous']);
     }
   }
-  function userEvents(m, fenBefore) {
+  function userEvents(m, fenBefore, premoved) {
     const ev = [];
     if (m.captured) {
       // a piece the bot had left hanging, or a fair trade
@@ -1765,8 +1889,9 @@
       const fresh = Coach.hangers(G.g.fen(), G.you, 2).find((h) => !before.has(h.sq) || h.sq === m.to);
       if (fresh) G.spot = fresh.sq;
     }
-    G.fast = Date.now() - (G.turnAt || 0) < 1500 && G.moves.length > 10 ? G.fast + 1 : 0;
-    if (G.fast >= 3) ev.push(['fast']);
+    // a premove goes off the instant it's your turn: that says nothing about how fast you think
+    if (!premoved) G.fast = Date.now() - (G.turnAt || 0) < 1500 && G.moves.length > 10 ? G.fast + 1 : 0;
+    if (!premoved && G.fast >= 3) ev.push(['fast']);
     boardEvents(ev, null);
     botSay(ev);
   }
@@ -1798,8 +1923,10 @@
     $(prefix + 'Title').textContent = title;
     $(prefix + 'Say').textContent = line || '';
     $(prefix + 'Say').hidden = !line;
-    const spoken = speechText([line, extra].filter(Boolean).join(' '));
+    // the coach's own words go through speechText here; `extra` is already in spoken form (firstSentence)
+    const spoken = [line ? speechText(line) : '', extra].filter(Boolean).join(' ');
     if (spoken) { if (soon) Voice.soon(spoken, coach()); else Voice.speak(spoken, coach()); }
+    else Voice.stop();   // a card with nothing to say replaces the old one: its pending or playing speech is stale
     $(prefix + 'Body').innerHTML = body || '';
     renderVoiceBtns();
   }
@@ -1829,14 +1956,26 @@
   function yourTurn() {
     G.hintStep = 0;
     G.turnAt = Date.now();
+    G.pre = false;
     pBoard.hints = [];
     renderGame();
     if (pBoard.premove) {
-      // a queued premove goes off as soon as it is your turn, if it is still legal
-      const fen = G.g.fen(), token = turnToken;
-      setTimeout(() => { if (G && token === turnToken && G.g.fen() === fen && !pBoard.playPremove()) window.PU.sfx.illegal(); }, 40);
+      // a queued premove goes off as soon as it is your turn, if it is still legal; when it isn't, the turn
+      // carries on as usual (warm-up, threat arrows, the best move)
+      const fen = G.g.fen(), token = turnToken, g0 = G;
+      setTimeout(() => {
+        if (!G || G !== g0 || token !== turnToken || G.g.fen() !== fen) return;
+        G.pre = true;
+        let ok = false;
+        try { ok = pBoard.playPremove(); } catch (e) { ok = false; }
+        if (!ok) { G.pre = false; window.PU.sfx.illegal(); myTurnAssists(); }
+      }, 40);
       return;
     }
+    myTurnAssists();
+  }
+  function myTurnAssists() {
+    if (!G || G.over || G.g.turn() !== G.you) return;
     if (cfg.coach) showBest(true);
     else { warm(G.g.fen()); if (cfg.threats) drawThreats(); } // warm up, so hints, the rating of your move and the training wheels are quick
   }
@@ -1850,39 +1989,73 @@
   }
   async function botTurn() {
     const token = ++turnToken;
+    const g0 = G;
     const bot = BOT[G.bot];
     G.thinking = true; renderGame();
     const t0 = Date.now();
     const fen = G.g.fen(), last = G.lastMove;
-    const res = await Brain.pick(G.g, bot.r, G.moves.length);
-    if (token !== turnToken || !G || G.over) return;
-    if (!res) { G.thinking = false; renderGame(); setCoach(null, 'The engine stopped', '<p class="why">The bot couldn’t find a move. Reload the page to restart the engine.</p>'); return; }
-    const { u, info } = res;
+    const stale = () => token !== turnToken || !G || G !== g0 || G.over;
+    // The turn always goes on: whatever fails below (the pick, the think-time features, the move itself) the bot
+    // still plays something, so "thinking" can never get stuck.
+    let res = null, failed = false;
+    try { res = await Brain.pick(G.g, bot.r, G.moves.length); } catch (e) { failed = true; res = null; }
+    if (stale()) return;
+    if (!res) {
+      // an exception in the pick, or the engine could not run: the engine's quick top move, else any legal move
+      res = await fallbackPick(fen);
+      if (stale()) return;
+      if (!failed && !G.engineMsg) {
+        G.engineMsg = true;
+        setCoach(null, 'The engine stopped', '<p class="why">The engine isn’t running, so ' + esc(bot.name) + ' is playing quick moves instead. Reload the page to restart the engine.</p>');
+      }
+    }
+    const u = res.u, info = res.info;
     // a human-like pause: quick for forced moves and recaptures, longer when the position is tense (tech.md §2)
-    const m0 = new Chess(fen).move(mv(u));
-    const think = Brain.thinkMs(bot.r, {
-      legal: info.legal, book: info.book, check: G.g.in_check(),
-      recapture: !!(m0 && m0.captured && last && last.captured && last.to === m0.to),
-      capture: G.g.moves({ verbose: true }).some((x) => x.captured),
-      close: info.top !== null && info.second !== null && info.top - info.second <= 30,
-      swing: info.top !== null && G.botEval !== null && Math.abs(info.top - G.botEval) >= (bot.r <= 1000 ? 150 : 100),   // shallow searches of the low bots are noisier
-      after: !!(last && last.captured)
-    });
+    let think = 800;
+    try {
+      const m0 = new Chess(fen).move(mv(u));
+      think = Brain.thinkMs(bot.r, {
+        legal: info.legal, book: info.book, check: G.g.in_check(),
+        recapture: !!(m0 && m0.captured && last && last.captured && last.to === m0.to),
+        capture: G.g.moves({ verbose: true }).some((x) => x.captured),
+        close: Brain.isClose(bot.r, info.top, info.second),
+        swing: Brain.isSwing(bot.r, info.top, G.botEval),
+        after: !!(last && last.captured)
+      });
+    } catch (e) { think = 800; }
     const wait = think - (Date.now() - t0);
     if (wait > 0) await sleep(wait);
-    if (token !== turnToken || !G || G.over) return;
+    if (stale()) return;
     G.thinking = false;
     pBoard.arrows = []; // your move's label stays until you move again, like chess.com
-    const m = G.g.move(mv(u));
-    if (!m) return;
+    let m = null;
+    try { m = G.g.move(mv(u)); } catch (e) { m = null; }
+    if (!m) {
+      // the chosen move wasn't legal after all: any legal move rather than a stalled game
+      const legal = G.g.moves({ verbose: true });
+      if (legal.length) m = G.g.move(legal[Math.floor(Math.random() * legal.length)]);
+    }
+    if (!m) { renderGame(); nextTurn(); return; }   // no legal move: nextTurn ends the game
     record(m);
     G.lastMove = m;
-    moveSound(m, G.g, true);
-    botEvents(m, info);
+    if (!quietNow()) moveSound(m, G.g, true);
+    try { botEvents(m, info); } catch (e) {}
     if (info.top !== null) G.botEval = info.top;
     saveCur();
-    if (cfg.feedback) oppFeedback(G.moves.length - 1);
+    if (cfg.feedback) oppFeedback(G.moves.length - 1).catch(() => {});
     nextTurn();
+  }
+  // the bot's move when its normal pick failed: the engine's best move at a quick depth if it answers, else a random legal move
+  async function fallbackPick(fen) {
+    const g = new Chess(fen), legal = g.moves({ verbose: true });
+    const info = { legal: legal.length, book: false, top: null, second: null, kind: null };
+    if (!legal.length) return { u: '', info };
+    try {
+      const r = await Promise.race([Engine.analyse(fen, { depth: 6, multipv: 1, movetime: 600, tag: 'bot' }), sleep(2500).then(() => { Engine.cancel('bot'); return null; })]);
+      const b = r && r.best;
+      if (b && legal.some((m) => uciOf(m) === b)) return { u: b, info };
+    } catch (e) {}
+    return { u: uciOf(legal[Math.floor(Math.random() * legal.length)]), info };
   }
   function record(m) {
     G.moves.push(uciOf(m)); G.sans.push(m.san); G.fens.push(G.g.fen());
@@ -1939,6 +2112,7 @@
   $('pWarnBack').addEventListener('click', () => {
     if (!G || !G.warn) return;
     hideWarn();
+    G.pre = false;
     pBoard.arrows = [];
     renderGame();
     setCoach(null, 'Good call', '<p class="why">Before every move, ask: what can my opponent take or attack after it?</p>', UI.undo);
@@ -1958,8 +2132,10 @@
     const test = new Chess(fen);
     const m = test.move(promo ? { from, to, promotion: promo } : { from, to });
     if (!m) { pBoard.render(); return; }
-    const w = wheelsCheck(fen, m, test.fen());
-    if (w) { showWarn(w, from, to, promo, m); return; }
+    // the training wheels are a helper: if the check itself fails, treat it as "no warning" and play the move
+    let w = null;
+    try { w = wheelsCheck(fen, m, test.fen()); } catch (e) { w = null; }
+    if (w) { try { showWarn(w, from, to, promo, m); return; } catch (e) { hideWarn(); } }
     commitUserMove(from, to, promo);
   }
   function commitUserMove(from, to, promo) {
@@ -1967,11 +2143,12 @@
     const fenBefore = G.g.fen();
     const m = G.g.move(promo ? { from, to, promotion: promo } : { from, to });
     if (!m) { pBoard.render(); return; }
+    const premoved = !!G.pre; G.pre = false;
     record(m);
     G.lastMove = m;
     moveSound(m, G.g, false);
     pBoard.arrows = []; pBoard.badge = null; pBoard.hints = [];
-    userEvents(m, fenBefore);
+    userEvents(m, fenBefore, premoved);
     const ply = G.moves.length - 1;
     renderGame();
     saveCur();
@@ -1980,6 +2157,36 @@
     nextTurn();
   }
   const inBookAt = (fens, i) => fens.slice(1, i + 2).every((f) => bookEntry(f));
+
+  // An early queen sortie: a queen move before move 6 that is not a capture, not an answer to a check, and not a queen
+  // that was under attack (1.e4 d5 2.exd5 Qxd5 3.Nc3 Qa5 is the main line, not a sortie). -> the move, or null
+  function earlyQueenMove(fen, u) {
+    try {
+      const no = +fen.split(' ')[5] || 1;
+      if (no >= 6) return null;
+      const g = new Chess(fen);
+      if (g.in_check()) return null;
+      const m = g.move(mv(u));
+      if (!m || m.piece !== 'q' || m.captured) return null;
+      // how far up the board she went, counted from her own side: a sortie is the 4th rank or beyond (Qh5), or the
+      // 3rd rank in the first three moves (Qf3). A quiet 2nd/3rd-rank queen move later (Qc2, ...Qf6 in the Scotch) is not.
+      const rank = m.color === 'w' ? +m.to[1] : 9 - +m.to[1];
+      if (rank < 3 || (rank === 3 && no > 3)) return null;
+      const t = fen.split(' '); t[1] = t[1] === 'w' ? 'b' : 'w'; t[3] = '-';
+      const o = new Chess(t.join(' '));
+      if (o.moves({ verbose: true }).some((x) => x.to === m.from)) return null;   // she was attacked and moved away
+      return m;
+    } catch (e) { return null; }
+  }
+  // What the coach says about a book move that is an early queen sortie: the label stays "Book", the praise goes.
+  const EQ_LINE = 'It is book, but be careful: an early queen gets chased.';
+  function earlyQueenParts(m, isYou) {
+    const scholar = (m.color === 'w' ? ['h5', 'f3'] : ['h4', 'f6']).includes(m.to);
+    const target = m.color === 'w' ? 'f7' : 'f2';
+    if (!isYou) return ['Their queen came out early. It is known opening theory, but it is easy to chase: look for a developing move that attacks it.'];
+    return ['<b>' + esc(m.san) + '</b> is known opening theory, so it keeps the Book label, but beginners should avoid it. Bringing the queen out this early lets your opponent chase her with knights and bishops, and every move she spends running away is a move they use to develop.'
+      + (scholar ? ' It points at ' + target + ', the idea behind Scholar’s mate. That only works on a careless opponent: a calm reply that blocks or attacks her ends the trick, and then she is the one in trouble.' : '')];
+  }
 
   // rate move i of the current game (needs the analyses before and after it); remembers the result
   async function rateMove(i) {
@@ -2014,12 +2221,15 @@
     const inBook = c.cls === 'book';
     const x = Coach.explain({ fen: G.fens[i], u: G.moves[i], A: c.A, B: c.B, cls: c.cls, isYou: true, prev: G.cls[i - 1] || null, bookName: inBook ? openingName(G.fens.slice(0, i + 2)) : null });
     const bad = !GOODISH.includes(c.cls);
+    // a book move that is an early queen sortie: still labelled Book, but no praise
+    const eq = inBook ? earlyQueenMove(G.fens[i], G.moves[i]) : null;
+    if (eq) x.parts = earlyQueenParts(eq, true);
     let body = paras(x.parts);
     const btns = [];
     if (bad && cfg.takebacks && !G.over) btns.push('<button class="btn sm" type="button" data-act="takeback">' + UI.undo + 'Take it back</button>');
     if (btns.length) body += '<div class="fb-btns">' + btns.join('') + '</div>';
     // spoken: the coach's reaction, plus one sentence of the reason when the move matters
-    setCoach(c.cls, x.title, body, null, voice(c.cls, true), ['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder'].includes(c.cls) && x.parts[0] ? firstSentence(x.parts[0]) : '');
+    setCoach(c.cls, x.title, body, null, eq ? EQ_LINE : voice(c.cls, true), !eq && ['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder'].includes(c.cls) && x.parts[0] ? firstSentence(x.parts[0]) : '');
     // the bot reacts to a big swing (20+ points of win chance) or a great find
     if (G.moves.length - 2 <= i && !G.over) {
       if (c.loss >= 0.2) botSay([['ublunder']]);
@@ -2031,7 +2241,7 @@
       if (G.moves.length - 1 === i && bad && x.threat && ['mistake', 'blunder', 'miss'].includes(c.cls)) pBoard.arrows = [{ from: x.threat.u.slice(0, 2), to: x.threat.u.slice(2, 4), color: ARROW.bad, op: 0.75 }];
       pBoard.render();
     }
-    if (['blunder', 'mistake', 'miss'].includes(c.cls)) sound('bad'); else if (['brilliant', 'great'].includes(c.cls)) sound('good');
+    if (!quietNow()) { if (['blunder', 'mistake', 'miss'].includes(c.cls)) sound('bad'); else if (['brilliant', 'great'].includes(c.cls)) sound('good'); }
     renderMoveList($('pMoves'), G.sans, G.fens, G.live, null);
     saveCur();
   }
@@ -2041,7 +2251,12 @@
     const c = await rateMove(i);
     if (!c || !G || G.id !== id || G.over || G.moves.length - 1 !== i || G.moves[i] !== u0 || G.takebacks !== gen || G.g.turn() !== G.you) return;
     const myMate = mateFor(c.B.e, G.you);
-    if (!['mistake', 'blunder', 'miss'].includes(c.cls) && !(myMate && myMate <= 3)) return;
+    if (!['mistake', 'blunder', 'miss'].includes(c.cls) && !(myMate && myMate <= 3)) {
+      // the bot's own early queen sortie: a nudge toward the usual answer (develop with a move that attacks her)
+      const eq = earlyQueenMove(G.fens[i], G.moves[i]);
+      if (eq) setCoach(c.cls === 'book' ? 'book' : null, BOT[G.bot].name + ' played ' + c.san, '<p class="why">' + earlyQueenParts(eq, false)[0] + '</p>', UI.eye, 'Their queen came out early — look for a developing move that attacks it.');
+      return;
+    }
     const k = myMate && myMate <= 3 ? 'mate' : c.cls === 'mistake' ? 'mistake' : 'blunder';
     const what = myMate ? 'There is a forced checkmate in ' + myMate + '.' : 'You can win material or get a big advantage here.';
     setCoach(c.cls, BOT[G.bot].name + ' played ' + c.san + (c.cls === 'blunder' ? '??' : '?'),
@@ -2050,11 +2265,12 @@
   }
   // One click shows everything: the idea, the move as an arrow, and why it works.
   async function showBest(auto) {
-    if (!G || G.over || G.g.turn() !== G.you) return;
-    const fen = G.g.fen(), id = G.id;
+    if (!G || G.over || G.warn || G.g.turn() !== G.you) return;   // not while the training-wheels warning is on the board
+    const fen = G.g.fen(), id = G.id, gen = G.takebacks;
     if (!auto) setCoach(null, 'Thinking…', '', UI.bulb);
     const A = await analysis(fen);
-    if (!A || !G || G.id !== id || G.g.fen() !== fen || !A.pv.length) return;
+    // the position (or the game) may have moved on while the engine worked
+    if (!A || !G || G.id !== id || G.over || G.warn || G.takebacks !== gen || G.g.fen() !== fen || G.g.turn() !== G.you || !A.pv.length) return;
     const best = A.pv[0];
     if (!auto && G.hintStep === 0) { G.hintStep = 1; G.hints++; }
     pBoard.hints = [best.slice(0, 2)];
@@ -2068,7 +2284,7 @@
     const danger = Coach.threatsAgainst(fen, G.you).filter((t) => t.kind === 'piece' && t.sq !== best.slice(0, 2) && t.v >= 2);
     if (danger.length && !(gp.f && gp.f.saved.length)) body += '<p class="why">Also watch out: your ' + NAME[danger[0].t] + ' on ' + danger[0].sq + ' is under attack.</p>';
     body += '<div class="muted-line">Line: <b>' + esc(numbered(fen, A.pv, 5)) + '</b> · Eval ' + evText(A.e) + '</div>';
-    setCoach('best', 'Best move: ' + (gp.f ? gp.f.san : best), body, null, auto ? '' : h.idea);
+    setCoach('best', 'Best move: ' + (gp.f ? gp.f.san : best), body, null, '', auto ? '' : speechText(h.idea));   // the idea is in the body: speak it, don't show it twice
     renderGame();
   }
   // what your opponent is threatening right now, drawn on the board
@@ -2095,7 +2311,10 @@
     Engine.cancel('bot');
     cancelCoach();
     hideWarn();
+    Voice.stop();
     G.thinking = false;
+    G.pre = false;
+    G.chatPly = -9;   // the move count just went down: let the bot chat again
     pBoard.premove = null;
     let undone = 0;
     while (G.moves.length && (undone === 0 || G.g.turn() !== G.you)) {
@@ -2118,7 +2337,7 @@
   function adapt(id, res) {
     const runs = store.get('pawnup.play.runs', {});
     const r = runs[id] || { w: 0, l: 0 };
-    if (res === 'win') { r.w++; r.l = 0; } else if (res === 'loss') { r.l++; r.w = 0; }
+    if (res === 'win') { r.w++; r.l = 0; } else if (res === 'loss') { r.l++; r.w = 0; } else { r.w = 0; r.l = 0; }   // a draw ends both runs
     runs[id] = r;
     store.set('pawnup.play.runs', runs);
     const i = BOTS.findIndex((x) => x.id === id);
@@ -2130,6 +2349,7 @@
     return null;
   }
   const NTH = ['', 'once', 'twice', 'three times', 'four times', 'five times'];
+  const NUM = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
   function renderOver(sug, ua) {
     const b = BOT[G.bot];
     const box = $('overSuggest');
@@ -2137,15 +2357,17 @@
     if (sug) {
       const s = sug.bot;
       box.innerHTML = botAv(s) + '<span><b>' + (sug.dir === 'up' ? 'Ready for the next bot?' : 'Want an easier warm-up?') + '</b>' +
-        (sug.dir === 'up' ? 'You’ve beaten ' + esc(b.name) + ' ' + (NTH[sug.n] || sug.n + ' times') + ' in a row. Try ' : 'Three tough games against ' + esc(b.name) + '. Try ') +
+        (sug.dir === 'up' ? 'You’ve beaten ' + esc(b.name) + ' ' + (NTH[sug.n] || sug.n + ' times') + ' in a row. Try ' : (NUM[sug.n] || sug.n) + ' tough games in a row against ' + esc(b.name) + '. Try ') +
         esc(s.name) + ' (' + rText(s) + '), ' + esc(s.tag.toLowerCase()) + '.</span>';
     }
     $('newBotBtn').textContent = sug ? 'Play ' + sug.bot.name : 'New bot';
     $('newBotBtn').dataset.bot = sug ? sug.bot.id : '';
+    $('newBotBtn').dataset.from = sug ? G.bot : '';
     $('overAcc').innerHTML = ua ? '<span class="ua-badge">Unassisted</span>' : '';
   }
   // Accuracy for the game-over card, from the live coach's ratings. Only when the coach rated (nearly) every move;
   // otherwise Game Review works it out, so the engine isn't kept busy here.
+  const SHORT_GAME = 10;   // plies: a game shorter than this is too short for an accuracy figure or a verdict
   async function overAccuracy(ua) {
     const g0 = G, n = G.moves.length;
     const el = $('overAcc');
@@ -2153,6 +2375,7 @@
     const note = (t) => { if (G === g0) el.innerHTML = badge + '<p class="over-note">' + t + '</p>'; };
     const missing = [];
     for (let i = 0; i < n; i++) if (!G.cls[i]) missing.push(i);
+    if (n < SHORT_GAME) { note('Too short to judge. Play a few more moves next time.'); return; }
     if (n < 2 || missing.length > 4) { note('Open <b>Game Review</b> to see your accuracy and every move rated.'); return; }
     note('Working out your accuracy…');
     for (const i of missing) { await rateMove(i); if (G !== g0) return; }
@@ -2165,10 +2388,25 @@
     const name = (s) => (s === G.you ? 'You' : BOT[G.bot].name);
     el.innerHTML = badge + '<div class="acc">' + ['w', 'b'].map((s) => '<div><span class="who">' + esc(name(s)) + '</span><b class="badge-' + s + '">' + a(s) + '</b><span class="who">Accuracy</span></div>').join('') + '</div>';
   }
+  // keep a finished (or abandoned) game for review, and count it toward the bot's win/loss run
+  function saveRecord(g, o, res) {
+    const ua = !g.assisted && unassisted();
+    const rec = { id: g.id, date: g.date, bot: g.bot, you: g.you, moves: g.moves.slice(), winner: o.winner, reason: o.reason };
+    if (g.fen0) rec.fen0 = g.fen0;
+    if (g.drill) { rec.drill = g.drill.title || 'Drill'; if (g.drill.goal) rec.drillGoal = g.drill.goal; }
+    if (ua) rec.ua = true;
+    const games = store.get('pawnup.games', []).filter((r) => r.id !== rec.id);
+    games.unshift(rec);
+    store.set('pawnup.games', games.slice(0, 12));
+    store.del('pawnup.play.cur');
+    const sug = g.fen0 ? null : adapt(g.bot, res);
+    return { ua, sug };
+  }
   function endGame(o) {
     if (!G || G.over) return;
     G.over = o;
     turnToken++;
+    Engine.cancel('bot');   // a resignation while the bot is thinking: stop its search
     G.thinking = false;
     hideWarn();
     pBoard.premove = null;
@@ -2183,18 +2421,10 @@
     $('resignConfirm').hidden = true;
     botSay([[o.reason === 'resignation' && !youWon ? 'resign' : res === 'win' ? 'loss' : res === 'loss' ? 'win' : 'draw']]);
     setCoach(null, $('overTitle').textContent, '<p class="why">Open <b>Game Review</b> to see every move rated, your accuracy and the key moments.</p>', UI.chart, coach()[res === 'win' ? 'win' : res === 'loss' ? 'loss' : 'draw']);
-    sound(youWon ? 'solved' : o.winner ? 'bad' : 'good');
+    if (!quietNow()) sound(youWon ? 'solved' : o.winner ? 'bad' : 'good');
     // keep the last few games for review
-    const ua = !G.assisted && unassisted();
-    const rec = { id: G.id, date: G.date, bot: G.bot, you: G.you, moves: G.moves.slice(), winner: o.winner, reason: o.reason };
-    if (G.fen0) rec.fen0 = G.fen0;
-    if (G.drill) rec.drill = G.drill.title || 'Drill';
-    if (ua) rec.ua = true;
-    const games = store.get('pawnup.games', []).filter((r) => r.id !== rec.id);
-    games.unshift(rec);
-    store.set('pawnup.games', games.slice(0, 12));
-    store.del('pawnup.play.cur');
-    renderOver(G.fen0 ? null : adapt(G.bot, res), ua);
+    const { ua, sug } = saveRecord(G, o, res);
+    renderOver(sug, ua);
     renderGame();
     overAccuracy(ua);
   }
@@ -2221,7 +2451,12 @@
   $('rematchBtn').addEventListener('click', () => startGame(null, rematchOpt(G)));
   $('newBotBtn').addEventListener('click', () => {
     const id = $('newBotBtn').dataset.bot;
-    if (id && BOT[id]) { cfg.bot = id; saveCfg(); startGame(null, { bot: id }); return; }
+    if (id && BOT[id]) {
+      // the offer was taken: start the run count again for the bot that made it
+      const from = $('newBotBtn').dataset.from;
+      if (from) { const runs = store.get('pawnup.play.runs', {}); runs[from] = { w: 0, l: 0 }; store.set('pawnup.play.runs', runs); }
+      cfg.bot = id; saveCfg(); startGame(null, { bot: id }); return;
+    }
     G = null; showPanel('setup'); renderSetup();
   });
 
@@ -2240,6 +2475,8 @@
     turnToken++;
     Engine.cancel('bot');
     hideWarn(); hideChat();
+    Voice.stop();
+    abandonGame();   // reviewing is only offered between games, but never leave one dangling
     G = null;
     showPanel('review');
     Engine.boot();
@@ -2336,12 +2573,13 @@
     const counts = { w: {}, b: {} };
     R.cls.forEach((c, i) => { const side = R.fens[i].split(' ')[1]; counts[side][c.cls] = (counts[side][c.cls] || 0) + 1; });
     const name = (s) => (s === rec.you ? 'You' : bot.name);
-    const a = (s) => { const v = accOf(s); return v === null ? '–' : v.toFixed(1); };
+    const short = rec.moves.length < SHORT_GAME;
+    const a = (s) => { const v = short ? null : accOf(s); return v === null ? '–' : v.toFixed(1); };
     const res = rec.winner ? (rec.winner === rec.you ? 'You won' : bot.name + ' won') + ' by ' + rec.reason : 'Draw by ' + rec.reason;
     const PH = [['open', 'Opening'], ['mid', 'Middlegame'], ['end', 'Endgame']];
     const phaseRow = PH.map(([k, label]) => {
       const cells = ['w', 'b'].map((s) => {
-        const v = accOf(s, (i) => R.phase[i] === k);
+        const v = short ? null : accOf(s, (i) => R.phase[i] === k);
         const gr = gradeOf(v);
         return '<td class="num">' + (gr ? '<span title="' + v.toFixed(0) + '% accuracy">' + ci(gr) + '</span>' : '–') + '</td>';
       }).join('');
@@ -2404,6 +2642,11 @@
   function renderReviewCoach() {
     const p = R.ply;
     const you = R.rec.you;
+    if (p === 0 && R.rec.moves.length < SHORT_GAME) {
+      // a handful of moves says nothing about how you play: no verdict, no accuracy
+      setRvCoach(null, 'Your game in review', '<p class="why">A game this short doesn’t show how you play, so there is no accuracy score. Step through with ▸ or the arrow keys to see how each move was rated.</p>', UI.chart, 'Too short to judge — play a few more moves next time.');
+      return;
+    }
     if (p === 0) {
       const mine = R.cls.filter((c, i) => R.fens[i].split(' ')[1] === you);
       const n = (k) => mine.filter((c) => c.cls === k).length;
@@ -2425,6 +2668,8 @@
     const mover = R.fens[i].split(' ')[1];
     const isYou = mover === you;
     const x = Coach.explain({ fen: R.fens[i], u: R.rec.moves[i], A: R.an[i], B: R.an[i + 1], cls: c.cls, isYou, prev: R.cls[i - 1] || null, bookName: c.cls === 'book' ? openingName(R.fens.slice(0, p + 1)) : null });
+    const eq = c.cls === 'book' ? earlyQueenMove(R.fens[i], R.rec.moves[i]) : null;
+    if (eq) x.parts = earlyQueenParts(eq, isYou);
     let body = paras(x.parts);
     body += '<div class="muted-line">' + (isYou ? 'Your move' : esc((BOT[R.rec.bot] || BOTS[0]).name) + '’s move') + ' · Eval ' + x.evals + '</div>';
     const btns = [];
@@ -2434,7 +2679,7 @@
       if (x.follow.length > 1) btns.push('<button class="btn sm" type="button" data-act="follow">' + UI.eye + 'Show follow-up</button>');
     }
     if (btns.length) body += '<div class="fb-btns">' + btns.join('') + '</div>';
-    setRvCoach(c.cls, x.label + ' is ' + CLS[c.cls].phrase, body, null, voice(c.cls, isYou));
+    setRvCoach(c.cls, x.label + ' is ' + CLS[c.cls].phrase, body, null, eq && isYou ? EQ_LINE : voice(c.cls, isYou));
   }
   $('rvCoachBody').addEventListener('click', (e) => {
     const t = e.target.closest('[data-act]');
@@ -2481,10 +2726,12 @@
     pBoard.badge = { sq: m.to, cls: c.cls }; pBoard.render();
     const ok = GOODISH.includes(c.cls);
     const x = Coach.explain({ fen, u: uciOf(m), A, B, cls: c.cls, isYou: true, prev: R.cls[r.i - 1] || null, bookName: inBook ? openingName(R.fens.slice(0, r.i + 1).concat([g.fen()])) : null });
+    const eq = c.cls === 'book' ? earlyQueenMove(fen, uciOf(m)) : null;
+    if (eq) x.parts = earlyQueenParts(eq, true);
     let body = paras(x.parts);
     body += '<div class="fb-btns">' + (ok ? '' : '<button class="btn sm" type="button" data-act="retry">Try again</button>') + '<button class="btn sm" type="button" data-act="back">Back to the game</button></div>';
-    setRvCoach(c.cls, x.title, body, null, ok ? 'Well found!' : voice(c.cls, true));
-    sound(ok ? 'good' : 'bad');
+    setRvCoach(c.cls, x.title, body, null, eq ? EQ_LINE : ok ? 'Well found!' : voice(c.cls, true));
+    if (!quietNow()) sound(ok ? 'good' : 'bad');
   }
   // play a line of moves on the board, one at a time
   async function playLine(fen, pv, title, cls) {
@@ -2515,7 +2762,7 @@
   $('rvNewBtn').addEventListener('click', () => { reviewToken++; Engine.cancel('review'); R = null; showPanel('setup'); renderSetup(); });
   $('rvRematchBtn').addEventListener('click', () => { reviewToken++; Engine.cancel('review'); const rec = R && R.rec;
     if (rec && !rec.fen0) { cfg.bot = rec.bot; saveCfg(); }
-    startGame(null, rec ? Object.assign({ bot: rec.bot, rematch: true }, rec.fen0 ? { fen: rec.fen0, you: rec.you, title: rec.drill } : {}) : {});
+    startGame(null, rec ? Object.assign({ bot: rec.bot, rematch: true }, rec.fen0 ? { fen: rec.fen0, you: rec.you, title: rec.drill, goal: rec.drillGoal } : {}) : {});
   });
 
   let pendingResume = false;
@@ -2679,7 +2926,7 @@
     cfg.color = O.L.side; saveCfg();
     const sans = lineSans(O.L).slice(0, O.mode === 'practice' ? O.ply : (O.ply || O.L.line.length));
     showView('play');
-    startGame(sans);
+    requestStart(sans, undefined, 'this opening game');
   }
   $('oList').addEventListener('click', (e) => {
     const t = e.target.closest('[data-lesson]');
@@ -2724,18 +2971,28 @@
     if (o.fen) { const v = new Chess().validate_fen(o.fen); if (!v || !v.valid) throw new Error('playFrom: bad FEN'); fen = o.fen; }
     const bot = (o.botId && BOT[o.botId]) || (o.botRating ? botNear(+o.botRating) : BOT[cfg.bot]);
     const you = o.you === 'w' || o.you === 'b' ? o.you : fen ? fen.split(' ')[1] : cfg.color === 'b' ? 'b' : 'w';
-    pendingResume = false;
-    reviewToken++; Engine.cancel('review');
     showView('play');
-    startGame(null, { fen, bot: bot.id, you, title: o.title || '', goal: o.goal || '' });
+    requestStart(null, { fen, bot: bot.id, you, title: o.title || '', goal: o.goal || '' }, o.title ? 'the drill' : 'this game');
   }
 
   // shared with other modules (learn.js): the engine, the bot roster, view switching, bot games from a position
   Object.assign(window.PU, { Engine, BOTS, showView, playFrom });
   // for src/tools/play-smoke.js only
-  window.PU.play = { _t: { get G() { return G; }, get R() { return R; }, get mode() { return mode; }, cfg, userMove, takeback, startGame, Brain, Voice, speechText } };
+  window.PU.play = { _t: { get G() { return G; }, get R() { return R; }, get mode() { return mode; }, cfg, userMove, takeback, startGame, Brain, Voice, speechText, clipSpeech, adapt, earlyQueenMove, earlyQueenParts, requestStart, abandonGame, botTurn, fallbackPick } };
 
-  // first view: the link's #section, else where you were last time
-  const startView = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : store.get('pawnup.view', 'puzzles');
+  // first view: the link's #section, else where you were last time. A brand-new profile (no saved view and no saved
+  // puzzle, progress or lesson state) starts on Learn, where a beginner should begin.
+  // (the puzzle module writes a default 'pawnup.v2' on its first load, so that one only counts once it holds real activity)
+  const hasSaved = (k) => {
+    try {
+      const raw = localStorage.getItem(k);
+      if (raw === null) return false;
+      if (k !== 'pawnup.v2') return true;
+      const s = JSON.parse(raw) || {};
+      return !!(s.played || (s.solved && s.solved.length) || (s.missed && s.missed.length) || (s.history && s.history.length) || (s.rating && s.rating !== 400));
+    } catch (e) { return false; }
+  };
+  const startView = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1)
+    : store.get('pawnup.view', null) || (['pawnup.v2', 'pawnup.prog', 'pawnup.learn'].some(hasSaved) ? 'puzzles' : 'learn');
   showView(startView);
 })();

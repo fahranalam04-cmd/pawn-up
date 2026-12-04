@@ -240,20 +240,26 @@
     <aside class="panel">
       <!-- choose a bot -->
       <div id="pSetup" class="panel">
-        <div class="card">
+        <div class="card setup-main">
           <div class="bot-hero" id="botHero"></div>
           <p class="bot-bio" id="botBio"></p>
           <div class="bot-groups" id="botGroups"></div>
-        </div>
-        <div class="card">
-          <div class="label">Play as</div>
-          <div class="seg" id="colorSeg">
-            <button type="button" data-color="w" aria-pressed="false"><span class="chipdot side-dot w"></span>White</button>
-            <button type="button" data-color="r" aria-pressed="false">Random</button>
-            <button type="button" data-color="b" aria-pressed="false"><span class="chipdot side-dot b"></span>Black</button>
+          <div class="color-row">
+            <span class="label">Play as</span>
+            <div class="seg" id="colorSeg">
+              <button type="button" data-color="w" aria-pressed="false"><span class="chipdot side-dot w"></span>White</button>
+              <button type="button" data-color="r" aria-pressed="false">Random</button>
+              <button type="button" data-color="b" aria-pressed="false"><span class="chipdot side-dot b"></span>Black</button>
+            </div>
           </div>
         </div>
-        <div class="card">
+        <div class="play-row">
+          <button class="btn primary play-big" id="playBtn" type="button">Play</button>
+        </div>
+        <details class="card custom" id="customDet">
+          <summary><span class="label">Customise</span><span class="custom-sum" id="customSum"></span></summary>
+        <div class="custom-body">
+        <div class="custom-sec">
           <div class="label">Your coach</div>
           <div class="coach-pick" id="coachPick"></div>
           <p class="coach-bio" id="coachBio"></p>
@@ -264,7 +270,7 @@
           </div>
           <p class="coach-bio" id="voiceNote" hidden>This browser can’t speak out loud. Try Microsoft Edge or Chrome.</p>
         </div>
-        <div class="card">
+        <div class="custom-sec">
           <div class="assist-head"><span class="label">Assists</span><span class="ua-badge" id="setupUA" hidden>Unassisted</span></div>
           <div class="toggles">
             <label class="tog"><input type="checkbox" id="optHints"><span>Hints<small>One tap shows the best move as an arrow, and why it works.</small></span></label>
@@ -283,9 +289,8 @@
             </div>
           </div>
         </div>
-        <div class="actions">
-          <button class="btn primary" id="playBtn" type="button">Play</button>
         </div>
+        </details>
         <div class="card" id="recentCard" hidden>
           <div class="label">Recent games</div>
           <div class="recent" id="recentList"></div>
@@ -295,6 +300,12 @@
 
       <!-- playing -->
       <div id="pGame" class="panel" hidden>
+        <div class="card confirm-row switch-card" id="pSwitch" role="alertdialog" aria-labelledby="pSwitchTxt" hidden>
+          <span id="pSwitchTxt"></span>
+          <button class="btn sm primary" id="pSwitchGo" type="button">Start</button>
+          <button class="btn sm" id="pSwitchNo" type="button">Cancel</button>
+        </div>
+        <p class="inline-note" id="pNote" role="status" hidden></p>
         <div class="card bot-card" id="botCard">
           <span class="bot-av" id="sayAv"></span>
           <div class="bot-card-txt">
@@ -324,6 +335,7 @@
           <span class="coach-av" id="pCoachAv"></span>
           <div class="coach-bubble">
             <div class="fb-head"><span class="ico" id="pCoachIco"></span><span class="fb-title" id="pCoachTitle"></span><button class="voice-btn" id="pCoachVoice" type="button" hidden></button></div>
+            <p class="voice-hint" id="pCoachHint" hidden>Voice paused — tap the speaker to resume</p>
             <p class="coach-say" id="pCoachSay" hidden></p>
             <div class="fb-body" id="pCoachBody"></div>
           </div>
@@ -357,6 +369,7 @@
           <span class="coach-av" id="rvCoachAv"></span>
           <div class="coach-bubble">
             <div class="fb-head"><span class="ico" id="rvCoachIco"></span><span class="fb-title" id="rvCoachTitle"></span><button class="voice-btn" id="rvCoachVoice" type="button" hidden></button></div>
+            <p class="voice-hint" id="rvCoachHint" hidden>Voice paused — tap the speaker to resume</p>
             <p class="coach-say" id="rvCoachSay" hidden></p>
             <div class="fb-body" id="rvCoachBody"></div>
           </div>

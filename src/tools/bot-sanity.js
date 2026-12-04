@@ -1,7 +1,7 @@
 // Sanity test for the low-rated bots (M4 item 5): plays the bot from play.js (the BOT-BRAIN block, sliced out of
 // play.js so it is the exact code the page runs) against a fixed opponent, with real Stockfish 19 lite, and
 // measures how its errors look. Baseline: the v23 picker (MultiPV softmax + uniform "fun" random moves).
-// usage: node src/tools/bot-sanity.js [rating=400] [games=8] [maxPlies=80]
+// usage: node src/tools/bot-sanity.js [rating=400] [games=8] [maxPlies=80] [new]   ("new" skips the v23 comparison run)
 // One Stockfish process at a time (the PC is short on RAM).
 const path = require('path'), fs = require('fs'), { spawn } = require('child_process');
 const { Chess } = require('../vendor/chess.min.js');
@@ -117,8 +117,8 @@ async function run(variant, r, games, maxPlies) {
           const last = g.history({ verbose: true }).slice(-1)[0];
           const m0 = new Chess(fen).move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
           const fx = { legal: info.legal, book: info.book, check: g.in_check(), recapture: !!(m0 && m0.captured && last && last.captured && last.to === m0.to),
-            capture: g.moves({ verbose: true }).some((x) => x.captured), close: info.top !== null && info.second !== null && info.top - info.second <= 30,
-            swing: info.top !== null && botEval !== null && Math.abs(info.top - botEval) >= (r <= 1000 ? 150 : 100), after: !!(last && last.captured) };
+            capture: g.moves({ verbose: true }).some((x) => x.captured), close: brain.isClose(r, info.top, info.second),
+            swing: brain.isSwing(r, info.top, botEval), after: !!(last && last.captured) };
           S.thinks.push(brain.thinkMs(r, fx)); if (fx.close) S.close++; if (fx.swing) S.swing++;
           if (info.top !== null) botEval = info.top;
         } else u = await oldPick(g, r);
@@ -152,7 +152,9 @@ const pct = (a, b) => (b ? (100 * a / b).toFixed(1) + '%' : '-');
   const r = +(process.argv[2] || 400), games = +(process.argv[3] || 8), maxPlies = +(process.argv[4] || 80);
   const t0 = Date.now();
   const out = {};
-  for (const v of ['old', 'new']) out[v] = await run(v, r, games, maxPlies);
+  const onlyNew = process.argv[5] === 'new';   // skip the v23 comparison run (faster, for think-time checks)
+  out.old = { moves: 1, err200: 0, err300: 0, hang3: 0, natural: 0, edgePawn: 0, errNatural: 0, errMaterial: 0, errOther: [], lossSum: 0, results: { w: 0, l: 0, d: 0 }, thinks: [] };
+  for (const v of onlyNew ? ['new'] : ['old', 'new']) out[v] = await run(v, r, games, maxPlies);
   sf.quit();
   console.log('bot rating ' + r + ', ' + games + ' games per picker vs the 1000 bot, max ' + maxPlies + ' plies, ' + Math.round((Date.now() - t0) / 1000) + ' s');
   console.log('metric                               old (v23)   new');
