@@ -7,14 +7,16 @@ const puzzle = (R('puzzle.head.js') + R('puzzle.tail.js')).replace('/*PUZZLES*/'
 const sounds = JSON.stringify(Object.fromEntries(['move', 'move2', 'capture', 'medium', 'soft'].map((k) => [k, fs.readFileSync(path.join(__dirname, 'sounds', k + '.mp3')).toString('base64')])));
 const play = R('play.js').replace('/*BOOK*/', () => R('book.json').trim());
 const s = [
-  R('head.html'), '<style>', R('style.css'), R('pieces-neo.css'), '</style>', '',
-  R('body.html'), '',
+  R('head.html'), '<style>', R('style.css'), R('pieces-neo.css'), R('puzzles.css'), R('progress.css'), R('learn.css'), R('bot.css'), '</style>', '',
+  R('body.html').replace('<!--LEARN-->', () => R('learn.html')), '',
   '<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>',
   '<script>', R('core.js').replace('/*SOUNDS*/{}', () => sounds), '</script>',
   '<script>', R('coach.js'), '</script>',
+  '<script>', R('progress.js'), '</script>',
   '<script>', puzzle, '</script>',
   R('engine.html'),
-  '<script>', play, '</script>', '',
+  '<script>', play, '</script>',
+  '<script>', R('learn.js'), '</script>', '',
 ].join('\n');
 const out = process.argv[2] || path.join(__dirname, '..', 'pawn-up.html');
 fs.writeFileSync(out, s);

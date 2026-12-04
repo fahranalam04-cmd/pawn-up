@@ -739,6 +739,14 @@ body { margin: 0; }
   --p-bp: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImdicCIgeDE9IjAiIHkxPSIwIiB4Mj0iMC4zNSIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzZiNjc2MyIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzJjMmEyOCIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxwYXRoIGQ9Ik0yMCA4NSBDMjAgODAuNSAyMyA3OC41IDI3IDc4LjUgTDczIDc4LjUgQzc3IDc4LjUgODAgODAuNSA4MCA4NSBMODAgODguNSBDODAgOTAuNSA3OC41IDkyIDc2LjUgOTIgTDIzLjUgOTIgQzIxLjUgOTIgMjAgOTAuNSAyMCA4OC41IFoiIGZpbGw9InVybCgjZ2JwKSIgc3Ryb2tlPSIjMWIxYTE4IiBzdHJva2Utd2lkdGg9IjMuNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0zOSA1MCBDMzkgNjAgMzUgNjggMjkgNzQgQzI3LjUgNzUuNSAyNy41IDc4LjUgMzAgNzguNSBMNzAgNzguNSBDNzIuNSA3OC41IDcyLjUgNzUuNSA3MSA3NCBDNjUgNjggNjEgNjAgNjEgNTAgWiIgZmlsbD0idXJsKCNnYnApIiBzdHJva2U9IiMxYjFhMTgiIHN0cm9rZS13aWR0aD0iMy40IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTMzIDQ3LjUgQzMzIDQ0LjUgMzYgNDMgNDAgNDMgTDYwIDQzIEM2NCA0MyA2NyA0NC41IDY3IDQ3LjUgQzY3IDUwLjUgNjQgNTIgNjAgNTIgTDQwIDUyIEMzNiA1MiAzMyA1MC41IDMzIDQ3LjUgWiIgZmlsbD0idXJsKCNnYnApIiBzdHJva2U9IiMxYjFhMTgiIHN0cm9rZS13aWR0aD0iMy40IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTUwIDE1IEM1OC4zIDE1IDY0LjUgMjEuMiA2NC41IDI5LjIgQzY0LjUgMzcuMiA1OC4zIDQzLjUgNTAgNDMuNSBDNDEuNyA0My41IDM1LjUgMzcuMiAzNS41IDI5LjIgQzM1LjUgMjEuMiA0MS43IDE1IDUwIDE1IFoiIGZpbGw9InVybCgjZ2JwKSIgc3Ryb2tlPSIjMWIxYTE4IiBzdHJva2Utd2lkdGg9IjMuNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPg==');
 }
 
+/* puzzles.css */
+
+/* progress.css */
+
+/* learn.css */
+
+/* bot.css */
+
 </style>
 
 <div class="wrap">
@@ -751,6 +759,7 @@ body { margin: 0; }
       </div>
     </div>
     <nav class="tabs" aria-label="Sections">
+      <button class="tab" type="button" data-view="learn" aria-pressed="false">Learn</button>
       <button class="tab" type="button" data-view="puzzles" aria-pressed="true">Puzzles</button>
       <button class="tab" type="button" data-view="play" aria-pressed="false">Play bots</button>
       <button class="tab" type="button" data-view="openings" aria-pressed="false">Openings</button>
@@ -1066,6 +1075,10 @@ body { margin: 0; }
       </div>
     </aside>
   </main>
+
+  <!-- Learn view (owned by learn.js) -->
+<main class="app" id="view-learn" data-view="learn" hidden></main>
+
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
@@ -2343,6 +2356,10 @@ body { margin: 0; }
 
 </script>
 <script>
+// Progression: XP, levels, daily goal, streak, theme mastery. Pure logic on window.PU.progress.
+
+</script>
+<script>
 (function () {
   // Tactic types, most specific first. A puzzle's type is the first one its Lichess themes match.
   const CATS = [
@@ -3488,7 +3505,7 @@ body { margin: 0; }
   const chat = (k, p) => { const arr = CHAT[k]; return arr[Math.floor(Math.random() * arr.length)].replace('{p}', p || '').replace('{P}', cap(p || '')); };
 
   // ---------- section tabs ----------
-  const VIEWS = ['puzzles', 'play', 'openings'];
+  const VIEWS = ['learn', 'puzzles', 'play', 'openings'];
   const enter = {};
   function showView(v) {
     if (!VIEWS.includes(v)) v = 'puzzles';
@@ -3498,6 +3515,7 @@ body { margin: 0; }
     store.set('pawnup.view', v);
     try { if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); } catch (e) {}
     if (enter[v]) enter[v]();
+    document.dispatchEvent(new CustomEvent('pu:view', { detail: v }));
   }
   document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
   window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v)) showView(v); });
@@ -4535,8 +4553,15 @@ body { margin: 0; }
     }
   });
 
+  // shared with other modules (learn.js): the engine, the bot roster and view switching
+  Object.assign(window.PU, { Engine, BOTS, showView });
+
   // first view: the link's #section, else where you were last time
   const startView = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : store.get('pawnup.view', 'puzzles');
   showView(startView);
 })();
+</script>
+<script>
+// Learn hub: lessons and drills. Owned by the learn module.
+
 </script>

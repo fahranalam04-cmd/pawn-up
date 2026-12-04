@@ -642,7 +642,7 @@
   const chat = (k, p) => { const arr = CHAT[k]; return arr[Math.floor(Math.random() * arr.length)].replace('{p}', p || '').replace('{P}', cap(p || '')); };
 
   // ---------- section tabs ----------
-  const VIEWS = ['puzzles', 'play', 'openings'];
+  const VIEWS = ['learn', 'puzzles', 'play', 'openings'];
   const enter = {};
   function showView(v) {
     if (!VIEWS.includes(v)) v = 'puzzles';
@@ -652,6 +652,7 @@
     store.set('pawnup.view', v);
     try { if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); } catch (e) {}
     if (enter[v]) enter[v]();
+    document.dispatchEvent(new CustomEvent('pu:view', { detail: v }));
   }
   document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
   window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v)) showView(v); });
@@ -1688,6 +1689,9 @@
       if (e.key === 'ArrowLeft') { e.preventDefault(); oGo(O.ply - 1); }
     }
   });
+
+  // shared with other modules (learn.js): the engine, the bot roster and view switching
+  Object.assign(window.PU, { Engine, BOTS, showView });
 
   // first view: the link's #section, else where you were last time
   const startView = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : store.get('pawnup.view', 'puzzles');
