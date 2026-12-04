@@ -22,6 +22,17 @@ t('data: unique ids, one puzzle per game', () => {
   const games = PUZZLES.filter((p) => p.game).map((p) => p.game.slice(0, 8));
   assert.strictEqual(new Set(games).size, games.length);
 });
+t('data: no duplicate positions (start position, or the position shown after the setup move)', () => {
+  const seenK = new Map(), dup = [];
+  for (const p of PUZZLES) {
+    const g = new Chess(p.fen); const u = p.moves[0];
+    g.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
+    for (const k of ['s:' + p.fen.split(' ').slice(0, 4).join(' '), 'a:' + g.fen().split(' ').slice(0, 4).join(' ')]) {
+      if (seenK.has(k)) dup.push(seenK.get(k) + '/' + p.id); else seenK.set(k, p.id);
+    }
+  }
+  assert.deepStrictEqual(dup, []);
+});
 t('data: every puzzle has a phase and length tag, and themes decode to names', () => {
   for (const p of PUZZLES) {
     assert.ok(['opening', 'middlegame', 'endgame'].some((x) => p.themes.includes(x)), p.id + ' phase');

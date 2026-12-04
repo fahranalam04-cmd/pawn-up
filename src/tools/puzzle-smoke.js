@@ -53,8 +53,10 @@ const PU = {
 const win = {
   PU, PU_PIECE_SETS: { cburnett: { name: 'Classic', by: 'x', lic: 'y' } },
   document, localStorage, Chess, setTimeout, clearTimeout, setInterval, clearInterval, console, Date, Math, JSON,
-  requestAnimationFrame: (fn) => setTimeout(fn, 0), addEventListener() {},
+  requestAnimationFrame: (fn) => setTimeout(fn, 0),
+  addEventListener: (t, fn) => { (winListeners[t] = winListeners[t] || []).push(fn); },
 };
+const winListeners = {};
 win.window = win; win.self = win;
 const ctx = vm.createContext(win);
 
@@ -151,7 +153,16 @@ const ok = (msg) => { steps++; console.log('ok', msg); };
   await waitPlay();
   const y = new Date(); y.setDate(y.getDate() - 1);
   assert.strictEqual(D().P.id, pz.daily(ALL, pz.dayKey(y)).id);
-  ok('daily: today\'s puzzle is hash(date); Next goes to yesterday\'s');
+  // regression (#8): stepping back onto today's daily keeps it a daily; (#12) retrying it keeps the Daily header
+  click('skipBtn'); await waitPlay();
+  click('prevBtn'); await waitPlay();
+  click('prevBtn'); await waitPlay();
+  assert.strictEqual(D().cur.daily, pz.dayKey(new Date()), 'back onto a daily keeps its date');
+  assert.ok(/^Daily/.test(els.pzNum.textContent), 'header says Daily, got ' + els.pzNum.textContent);
+  await solve();
+  click('retryBtn'); await waitPlay();
+  assert.ok(/^Daily/.test(els.pzNum.textContent), 'retry header says Daily, got ' + els.pzNum.textContent);
+  ok('daily: today\'s puzzle is hash(date); Next goes to yesterday\'s; Back and Retry keep it a daily');
 
   // rush
   pick('pzModes', { mode: 'rush' });
@@ -202,6 +213,75 @@ const ok = (msg) => { steps++; console.log('ok', msg); };
   assert.ok(pz.matches(D().P, 'capturingDefender'));
   assert.strictEqual(PU.puzzles.rating(), D().S.rating);
   ok('PU.puzzles.query / practice / rating');
+
+  // regression #1: a third strike via Solution, then Next straight away, ends the rush (no fourth puzzle)
+  pick('pzModes', { mode: 'rush' });
+  click('rushStart');
+  for (let k = 1; k <= 3; k++) {
+    await waitPlay();
+    const id = D().P.id;
+    click('solBtn');
+    assert.strictEqual(D().rush.strikes, k);
+    assert.strictEqual(els.nextBtn.hidden, false, 'Next is visible while the solution plays');
+    click('nextBtn');
+    if (k < 3) { assert.strictEqual(D().rush.on, true); assert.notStrictEqual(D().P.id, id); }
+  }
+  assert.strictEqual(D().rush.on, false, 'third strike + Next ended the rush');
+  assert.strictEqual(D().rush.strikes, 3);
+  ok('regression #1: third strike by Solution then Next ends the rush');
+
+  // regression #2: Skip in Review never serves the same puzzle again straight away
+  pick('pzModes', { mode: 'rated' });
+  for (let i = 0; i < 2; i++) { await wrongMove(); await sleep(900); click('skipBtn'); }   // make sure 2+ are due
+  pick('pzModes', { mode: 'review' });
+  await waitPlay();
+  const skipped = D().P.id;
+  click('skipBtn');
+  await sleep(100);
+  assert.ok(!D().P || D().P.id !== skipped, 'skip moved on to a different review puzzle');
+  for (let i = 0; i < 4 && D().P; i++) { const id = D().P.id; await waitPlay().catch(() => {}); if (D().phase !== 'play') break; click('skipBtn'); await sleep(100); if (D().P) assert.notStrictEqual(D().P.id, id); }
+  ok('regression #2: Skip in Review moves to a different puzzle');
+
+  // regression #3: a rated miss is saved at the wrong move (review + played), and pagehide records it
+  pick('pzModes', { mode: 'rated' });
+  await waitPlay();
+  const xpA = PU.progress.state().xp, missId = D().P.id;
+  await wrongMove();
+  const sv = JSON.parse(store['pawnup.v2']);
+  assert.ok(sv.review[missId] && sv.fin.includes(missId), 'miss saved before the puzzle ends');
+  (winListeners.pagehide || []).forEach((fn) => fn({}));
+  assert.ok(JSON.parse(store['pawnup.prog']).xp === xpA + 2, 'pagehide recorded the missed puzzle (+2 XP) and flushed');
+  ok('regression #3: rated miss saved at the wrong move; pagehide records and flushes it');
+
+  // regression #4: hint, Skip, Back opens the hinted puzzle as a replay (no rating credit)
+  await sleep(900);
+  click('skipBtn'); await waitPlay();
+  const hintedId = D().P.id, rBefore = D().S.rating;
+  click('hintBtn');
+  click('skipBtn'); await waitPlay();
+  click('prevBtn'); await waitPlay();
+  assert.strictEqual(D().P.id, hintedId);
+  assert.strictEqual(D().cur.replay, true, 'hinted puzzle comes back as a replay');
+  await solve();
+  assert.strictEqual(D().S.rating, rBefore, 'no rating for a puzzle you took a hint on');
+  ok('regression #4: hint, Skip, Back is a replay with no rating change');
+
+  // #10: Hint and Solution are disabled while the board is animating
+  click('nextBtn');
+  assert.strictEqual(D().phase, 'busy'); assert.strictEqual(els.hintBtn.disabled, true); assert.strictEqual(els.solBtn.disabled, true);
+  await waitPlay();
+  assert.strictEqual(els.hintBtn.disabled, false);
+  ok('hint/solution disabled while busy');
+
+  // #6: a tiny theme keeps serving puzzles instead of "finished every puzzle"
+  const tiny = Object.keys(pz.PATTERNS).map((t) => [t, ALL.filter((p) => p.themes.includes(t)).length]).filter((x) => x[1] >= 2).sort((a, b) => a[1] - b[1])[0][0];
+  PU.puzzles.practice([tiny]);
+  for (let i = 0; i < 6; i++) { await waitPlay(); assert.ok(pz.matches(D().P, tiny)); click('skipBtn'); }
+  await waitPlay();
+  PU.puzzles.practice(['vukovicMate']);   // no puzzles in this set: dropped, falls back to other themes
+  await waitPlay();
+  assert.ok(!D().S.pthemes.includes('vukovicMate'));
+  ok('thin practice themes cycle; empty themes are dropped (' + tiny + ')');
 
   // persistence
   PU.progress.flush();

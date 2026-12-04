@@ -283,7 +283,10 @@
       dailyPool = { src: pool, list };
     }
     const L = dailyPool.list;
-    return L.length ? L[fnv1a('pawnup-daily:' + dateKey) % L.length] : null;
+    // FNV-1a alone barely changes between neighbouring dates, so mix it (murmur3 finaliser) before taking the index
+    let h = fnv1a('pawnup-daily:' + dateKey);
+    h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+    return L.length ? L[(h >>> 0) % L.length] : null;
   }
 
   // ---------- dates (local calendar days) ----------

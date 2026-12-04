@@ -50,7 +50,8 @@
   function applyStreak(s, today) {
     s = Object.assign({ n: 0, best: 0, freezes: 0, last: null }, s);
     const ev = { counted: false, freezeUsed: 0, freezeEarned: false, reset: false };
-    if (s.last === today) return { s, ev };
+    // same day, or the clock went backwards: nothing changes
+    if (s.last === today || (s.last != null && today < s.last)) return { s, ev };
     if (s.last == null) s.n = 1;
     else {
       const gap = today - s.last - 1;
@@ -101,10 +102,24 @@
       const raw = storage && storage.getItem(KEY);
       if (raw) { const o = JSON.parse(raw); if (o && typeof o === 'object') { S = Object.assign(fresh(), o); existed = true; } }
     } catch (e) {}
+    // repair anything malformed field by field, so a bad save can never crash state() or record()
+    const F = fresh(), num = (x, d) => (typeof x === 'number' && isFinite(x) ? x : d);
+    const obj = (x) => x && typeof x === 'object' && !Array.isArray(x);
     if (!MODES.includes(S.mode)) S.mode = S.mode === 'off' ? 'zen' : 'full';
     if (!GOALS.includes(S.goal)) S.goal = 5;
-    S.xp = Math.max(0, +S.xp || 0);
+    S.xp = Math.max(0, num(+S.xp, 0) || 0);
+    if (!obj(S.day) || typeof S.day.d !== 'string') S.day = F.day;
+    S.day.solved = Math.max(0, num(S.day.solved, 0)); S.day.xp = Math.max(0, num(S.day.xp, 0));
+    if (!obj(S.streak)) S.streak = F.streak;
+    S.streak = { n: Math.max(0, num(S.streak.n, 0)), best: Math.max(0, num(S.streak.best, 0)), freezes: clamp(num(S.streak.freezes, 0), 0, 2), last: typeof S.streak.last === 'number' ? S.streak.last : null };
+    if (!obj(S.themes)) S.themes = {};
+    for (const k in S.themes) {
+      const m = S.themes[k];
+      if (!obj(m) || !isFinite(m.a) || !isFinite(m.b) || m.a < 0 || m.b < 0) delete S.themes[k];
+      else { m.n = num(m.n, 0); m.t = num(m.t, 0); }
+    }
     if (!Array.isArray(S.hist)) S.hist = [];
+    S.hist = S.hist.filter((h) => Array.isArray(h) && isFinite(h[0]) && isFinite(h[1]));
 
     // ---------- saving (debounced; flushed when the page is hidden or closed) ----------
     let timer = null;
