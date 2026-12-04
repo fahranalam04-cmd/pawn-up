@@ -1102,7 +1102,7 @@
           const ex = ps.shift();
           const g = load(ex.fen); const m0 = g.move(toMove(ex.moves[0]));
           const sol = load(g.fen()).move(toMove(ex.moves[1]));
-          out.push({ type: 'info', fen: g.fen(), lastMove: { from: m0.from, to: m0.to }, orientation: g.turn(), arrows: [{ from: sol.from, to: sol.to, color: ARROW.best }],
+          out.push({ type: 'info', puzzleId: ex.id, fen: g.fen(), lastMove: { from: m0.from, to: m0.to }, orientation: g.turn(), arrows: [{ from: sol.from, to: sol.to, color: ARROW.best }],
             title: 'The idea', text: L.intro + ' In this example the arrow shows the winning move, ' + sol.san + '.' });
         }
         ps.forEach((p) => out.push(puzzleStep(p, st, L)));

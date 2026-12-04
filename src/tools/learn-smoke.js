@@ -57,6 +57,20 @@ const test = `
       out.lessons.push(rec);
     }
     out.state = PU.learn.state();
+    // PU.puzzles present (stub with string fields): lessons should use it, and fall back for what it lacks
+    const fork = ['r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 'h5f7'];
+    PU.puzzles = { query: (o) => (o.themes && o.themes[0] === 'fork' ? [{ id: 'stub1', fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1', moves: 'g8f8 d1d8', rating: 500, themes: 'fork backRankMate' }] : []), practice: (t) => { out.practiced = t; } };
+    await PU.learn.open('tac-fork');
+    out.stub = { steps: T.S.steps.length, usedStub: T.S.steps.some((s) => s.puzzleId === 'stub1') };
+    T.S.pens = []; T.finish();
+    document.querySelector('[data-lact="practice"]').click();
+    delete PU.puzzles;
+    // the engine opponent: in "Catch it!" White (the engine) moves first
+    await PU.learn.open('end-square');
+    T.startStep(3);
+    const t0 = performance.now();
+    while (!(T.S.waiting && T.S.g.history().length) && performance.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 100));
+    out.engine = { kind: PU.Engine.kind, moved: T.S.g.history().join(' '), waiting: T.S.waiting };
   } catch (e) { out.errors.push('fatal: ' + (e.stack || e)); }
   const pre = document.createElement('pre'); pre.id = 'smoke'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();
@@ -65,7 +79,7 @@ html = html.replace(/<\/body>|$/, (m) => test + m);
 fs.writeFileSync(page, html);
 
 const browser = process.argv[2] || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));
-const dom = execFileSync(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--user-data-dir=' + path.join(tmp, 'profile'), '--virtual-time-budget=60000', '--dump-dom', 'file:///' + page.replace(/\\/g, '/')], { maxBuffer: 64 * 1024 * 1024, timeout: 180000 }).toString();
+const dom = execFileSync(browser, ['--headless=new', '--disable-gpu', '--virtual-time-budget=60000', '--no-first-run', '--user-data-dir=' + path.join(tmp, 'profile'), '--dump-dom', 'file:///' + page.replace(/\\/g, '/')], { maxBuffer: 64 * 1024 * 1024, timeout: 180000 }).toString();
 const m = /<pre id="smoke">([\s\S]*?)<\/pre>/.exec(dom);
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
 if (!m) { console.log('no smoke output (page did not finish)'); process.exit(1); }
@@ -73,5 +87,5 @@ const r = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&
 console.log('home:', JSON.stringify(r.home));
 r.lessons.forEach((l) => console.log((l.done ? 'ok  ' : 'BAD ') + l.id.padEnd(16) + ' ' + l.steps + ' steps: ' + l.types));
 console.log('errors:', r.errors.length ? '\n  ' + r.errors.join('\n  ') : 'none');
-console.log('saved state lessons:', Object.keys(r.state.lessons).length);
+console.log('saved state lessons:', Object.keys(r.state.lessons).length, '| engine drill:', JSON.stringify(r.engine), '| puzzles stub:', JSON.stringify(r.stub), 'practice ->', JSON.stringify(r.practiced));
 process.exitCode = r.errors.length || r.lessons.some((l) => !l.done || !l.steps) ? 1 : 0;
