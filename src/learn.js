@@ -25,7 +25,7 @@
       remember: 'Letters run across (a to h), numbers run up (1 to 8). White’s bottom-left corner is a1, and it is always a dark square.',
       steps: [
         { type: 'coords', orientation: 'w', seconds: 30, pass: 5, good: 12, title: 'Name the square: White’s view',
-          text: 'A square name appears on the board. Click that square as fast as you can; you have 30 seconds. Name 5 to pass, 12 or more for full marks. Tip: a1 is White’s bottom-left corner.' },
+          text: 'A square name appears on the board. Click that square as fast as you can; you have 30 seconds. Name 5 to pass; 12 or more is a great score. Tip: a1 is White’s bottom-left corner.' },
         { type: 'coords', orientation: 'b', seconds: 30, pass: 5, good: 12, title: 'Name the square: Black’s view',
           text: 'Now the board is turned around, as when you play Black. a1 is in the top-right corner and h8 is bottom-left. Same task: click the square you’re shown.' }
       ]
@@ -100,7 +100,7 @@
           explain: 'A stalemate happens when the side to move has no legal move but is not in check. It is a draw, the worst result when you are a queen up. Before every quiet queen move, check that their king still has a square.' },
         { type: 'play-vs-engine', fen: '8/8/8/4k3/8/8/8/3QK3 w - - 0 1', side: 'w', opp: { depth: 8 },
           goal: { mate: true, cap: 30, star3: 10, star2: 16 }, title: 'Mate with King and Queen',
-          text: 'Checkmate the lone king. Use the queen to make its box smaller, then walk your king over. Mate in 10 moves earns three stars; you have 30 moves before the round ends.',
+          text: 'Checkmate the lone king. Use the queen to make its box smaller, then walk your king over. Aim to mate within 10 moves; you have 30 before the round ends.',
           hints: ['Put the queen a knight’s jump from the black king: that cuts off whole rows and columns.', 'Once the king is stuck on an edge, bring your own king closer. Don’t chase with checks.', 'Careful: after every queen move, does their king still have a legal move?'] }
       ]
     },
@@ -114,7 +114,7 @@
           hints: ['Which squares does your king take away from the black king?', 'The rook can check on the 8th row from far away.'] },
         { type: 'play-vs-engine', fen: '8/8/8/4k3/8/8/8/R3K3 w - - 0 1', side: 'w', opp: { depth: 8 },
           goal: { mate: true, cap: 50, star3: 20, star2: 30 }, title: 'Mate with King and Rook',
-          text: 'Checkmate the lone king. Fence it in with the rook, bring your king up, and shrink the box. Perfect play needs 17 moves; mate within 20 earns three stars, and you have 50.',
+          text: 'Checkmate the lone king. Fence it in with the rook, bring your king up, and shrink the box. Aim to mate within 20 moves; you have 50.',
           hints: ['Cut the king off with the rook along a row or a column.', 'Walk your king toward theirs. When it attacks your rook, move the rook far away along the same line.', 'When the kings face each other with one square between them, the rook checks along the edge.'] }
       ]
     },
@@ -386,8 +386,8 @@
         { type: 'info', fen: 'r1b2rk1/pp3ppp/2n5/8/8/2N5/PPP2PPP/R2QK2R w KQ - 0 1', title: 'You are a queen up',
           text: 'White has a queen; Black has a bishop instead. That is a huge advantage, but the game isn’t won yet. Castle, keep your pieces protected, and trade when you can.' },
         { type: 'play-vs-engine', fen: 'r1b2rk1/pp3ppp/2n5/8/8/2N5/PPP2PPP/R2QK2R w KQ - 0 1', side: 'w', opp: { depth: 6, multipv: 3, T: 60 },
-          goal: { mate: true, cap: 60, star3: 30, star2: 45, minLead: 3 }, title: 'Convert the win',
-          text: 'Play it out against a club-level opponent and checkmate. Don’t let your lead drop below a rook’s worth. Mate within 30 moves for three stars.',
+          goal: { mate: true, cap: 60, star3: 40, star2: 50, minLead: 3 }, title: 'Convert the win',
+          text: 'Play it out against a club-level opponent and checkmate. Don’t let your lead drop below a rook’s worth. Aim to mate within 40 moves.',
           hints: ['Castle first and connect your rooks.', 'Before every move: what can they take after it?', 'Trade pieces when you can; then bring the queen and rooks up against the king.'],
           playFrom: { botRating: 800, title: 'Convert a won position', goal: 'Win with the extra queen' } }
       ]
@@ -513,44 +513,42 @@
     "2r5/pp3kpp/1b2b1q1/8/3r1PP1/2Qp3P/PPPN3K/4RR2 w - - 4 30"],
     "threat":[["r3r1k1/pbp2ppp/1p1q4/3p4/3P1N2/2P1RP2/PP1Q2PP/5RK1 b - - 0 20",
     "b7a6",["f1e1",
-    "f1c1",
     "f1d1",
-    "f1a1"]],
+    "f1a1",
+    "f1c1"]],
+    ["4r1k1/1p3ppp/b1p2n2/2P5/1P1q4/P3N1P1/Q4PBP/4R1K1 w - - 0 26",
+    "b4b5",["a6b5",
+    "d4c3"]],
     ["r7/1p1bkr2/4p3/p7/3bB3/P4N2/1P4PP/R3B2K w - - 0 27",
     "e4g6",["f7f8",
-    "f7g7",
-    "f7f4"]],
+    "f7g7"]],
     ["r5k1/p2b4/1ppb1rBp/3p2pP/3P4/2P1RP2/P1PB2K1/4R3 b - - 9 25",
     "d6f4",["e3e7",
     "e3e2"]],
+    ["3r1rk1/p4pp1/1p2pq1p/5n2/2Bb2Q1/P7/1P3PPP/2BRR1K1 b - - 1 22",
+    "d8c8",["c4a6",
+    "b2b3"]],
     ["rnb1kbr1/ppp3pp/8/3p2q1/4p1N1/7P/PPPP1PP1/RNBQK2R b KQq - 0 7",
-    "h7h5",["d2d4"]],
-    ["2r3k1/1p2b1np/1p2p1p1/3pP3/2bP1PP1/P2BBN2/1P2K3/2R5 w - - 2 26",
-    "b2b3",["c4d3"]],
+    "h7h5",["d2d4",
+    "d2d3"]],
     ["r4rk1/pb2bp1p/1pq1p1p1/2p5/P2P4/3BPNP1/1PQ2PP1/2R2RK1 w - - 0 18",
     "d4d5",["e6d5"]],
     ["2r2r1k/4q1pp/3p1p2/p2BnRPP/1p3Q2/1P6/P1P2R1K/8 b - - 0 33",
     "c8c5",["f2d2",
-    "d5e4",
-    "f4e4"]],
+    "f4e4",
+    "d5e4"]],
     ["rn1qk2r/pp3p1p/2pb1np1/4p3/2B1P1b1/2N2N2/PPPP2PP/R1BQ1RK1 w kq - 4 9",
     "h2h3",["g4e6",
     "g4f3",
-    "d6c5",
-    "h7h5"]],
+    "h7h5",
+    "d8b6"]],
     ["r4rk1/pp3ppp/4p3/q1P1n3/2Q3P1/2N3P1/PP3P2/3R1RK1 w - - 6 20",
     "c4b5",["a5b5",
     "a5c7"]],
     ["4rqk1/1p3p1p/2p3p1/2PpN3/1P1nnQ2/P2B4/5PPP/R5K1 w - - 2 25",
     "e5d7",["f8e7"]],
-    ["r1b1r1k1/p2p1ppp/1p1B4/8/4N1n1/5PP1/PP5P/3RR1K1 b - - 0 23",
-    "f7f5",["e4c3",
-    "e4c5",
-    "e4d2",
-    "f3g4"]],
-    ["r2qkbnr/p5pp/4p1n1/1p1pPp1Q/2pP4/2P2N1P/PP1B1PP1/R3KB1R w KQkq - 0 13",
-    "d2g5",["d8d7",
-    "d8c7"]]],
+    ["4rk2/2r1b3/p2p1p1p/2nP1Pp1/1p6/1P2R1B1/4BP1P/4R1K1 w - - 4 35",
+    "e2b5",["a6b5"]]],
     "blunder":[["r5k1/4r1pp/pp3B2/2pn4/4N1b1/2P5/PPP2PPP/R3R1K1 b - - 0 20",
     "d5f6",false,
     "e4f6"],
@@ -612,15 +610,17 @@
 
     // pieces of `colors` that can be taken for free: attacked and not defended, or attacked by a cheaper piece.
     // Uses the side-to-move swap from research section 5: the attacker's captures are its legal moves with the
-    // turn handed to it; "defended" means a legal recapture exists after the cheapest capture. Don't call it
-    // when the side to move is in check (the swap would be illegal); it returns [] then.
+    // turn handed to it; "defended" means a legal recapture exists after the cheapest capture. When the side to
+    // move is in check the swap would be illegal, so only the side to move's (legal) captures are counted then.
     function hangingInfo(fen, colors) {
       const g = load(fen);
-      if (!g || g.in_check()) return [];
+      if (!g) return [];
+      const inCheck = g.in_check(), turn = g.turn();
       const out = [];
       ['w', 'b'].forEach((atk) => {
         const vic = other(atk);
         if (colors.indexOf(vic) < 0) return;
+        if (inCheck && atk !== turn) return; // the swap would leave a king in check: only the side to move can capture now
         const ga = load(withTurn(fen, atk));
         if (!ga) return;
         const by = {};
@@ -673,7 +673,7 @@
       if (g.in_checkmate()) return { ok: true, mate: true, move: m };
       const mate = mateIn1(g);
       if (mate) return { ok: false, mate, move: m };
-      const still = g.in_check() ? [] : hangingInfo(g.fen(), [side]).filter((h) => VAL[h.piece] >= minVal);
+      const still = hangingInfo(g.fen(), [side]).filter((h) => VAL[h.piece] >= minVal);
       return { ok: !still.length, still, move: m };
     }
 
@@ -755,7 +755,7 @@
             if (!c.p && !c.q && !c.r) return { result: 'fail', reason: 'lostpawn' };
           }
           if (g.in_draw()) return { result: 'fail', reason: 'draw' };
-          if (goal.minLead != null && material(g, me) - material(g, op) < goal.minLead) return { result: 'fail', reason: 'lead' };
+          if (goal.minLead != null && st.after === 'user' && material(g, me) - material(g, op) < goal.minLead) return { result: 'fail', reason: 'lead' };
           if (st.after === 'user' && goal.cap && st.userMoves >= goal.cap) return { result: 'fail', reason: 'cap' };
           return { result: 'continue' };
         }

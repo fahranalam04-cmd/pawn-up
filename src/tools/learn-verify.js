@@ -146,6 +146,15 @@ function staticChecks() {
   const st = LG.load('k7/8/1K6/8/8/8/8/2Q5 w - - 0 1'); st.move('Qc7');
   ok(LG.checkStep({ type: 'play-vs-engine', goal: { mate: true, cap: 30 } }, { g: st, side: 'w', after: 'user', userMoves: 3 }).reason === 'stalemate', 'play-vs-engine: stalemate fails');
   ok(LG.starsFor(0, 5) === 3 && LG.starsFor(2, 5) === 2 && LG.starsFor(5, 5) === 1, 'stars');
+  // a capture by the opponent mid-trade must not fail the conversion drill; the user's own move decides
+  const cv = LESSONS.find((l) => l.id === 'end-convert').steps[1];
+  const tr = LG.load('r1b2rk1/pp3ppp/8/8/8/2n5/PPP2PPP/3QK2R w K - 0 2'); // you are now behind
+  ok(LG.checkStep(cv, { g: tr, side: 'w', after: 'opp', userMoves: 1 }).result === 'continue', 'convert: opponent capture mid-trade does not fail');
+  ok(LG.checkStep(cv, { g: tr, side: 'w', after: 'user', userMoves: 2 }).reason === 'lead', 'convert: lead lost after your move fails');
+  // a promotion with check next to their king is not safe; a check that hangs the checker is caught
+  const pr = LG.load('3k4/4P3/4K3/8/8/8/8/8 w - - 0 1'); const pm = pr.move('e8=Q+');
+  ok(LG.checkStep({ type: 'play-vs-engine', goal: { promote: true, cap: 12 } }, { g: pr, side: 'w', after: 'user', userMoves: 1, move: pm }).result === 'continue', 'promote: queen the king can take is not success');
+  ok(LG.hangingInfo('4k3/8/8/8/8/8/3q4/4K3 w - - 0 1', ['b']).some((h) => h.sq === 'd2'), 'hanging: checking queen the king can take');
 }
 
 // ---------------- Stockfish checks ----------------
@@ -223,7 +232,7 @@ async function engineChecks() {
   }
 
   console.log('\n== Engine drills played out (user = SF depth 14, defender = SF as in the page) ==');
-  const drills = [['mate-ladder', 0], ['mate-kq', 0], ['mate-kr', 0], ['end-square', 0], ['end-opposition', 0]];
+  const drills = [['mate-ladder', 0], ['mate-kq', 0], ['mate-kr', 0], ['end-square', 0], ['end-opposition', 0], ['end-convert', 0]];
   for (const [id] of drills) {
     const s = stepOf(id, 'play-vs-engine');
     const g = new Chess(s.fen), side = s.side;
