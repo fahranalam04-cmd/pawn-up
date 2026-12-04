@@ -1,2 +1,53 @@
 <!-- Learn view (owned by learn.js) -->
-<main class="app" id="view-learn" data-view="learn" hidden></main>
+  <main class="app lrn lrn-home" id="view-learn" data-view="learn" hidden>
+    <section class="board-col" aria-label="Lesson board">
+      <div class="op-title lrn-title"><strong id="lrnTitle">Learn</strong><span class="pill" id="lrnSide" hidden></span></div>
+      <div class="board-frame"><div class="board" id="lrnBoard" role="grid" aria-label="Lesson board"></div></div>
+      <div class="lrn-under"><div class="lrn-steps" id="lrnSteps" aria-label="Lesson steps"></div><span class="lrn-meter" id="lrnMeter" aria-live="polite"></span></div>
+    </section>
+
+    <aside class="panel lrn-panel">
+      <!-- home: sections and lessons -->
+      <div id="lrnHome" class="lrn-homewrap">
+        <div class="card lrn-hero">
+          <div>
+            <h2>Learn</h2>
+            <p>Short lessons with a board you play on. Each one takes a few minutes and ends with one thing to remember.</p>
+          </div>
+          <div class="pills" id="lrnSummary"></div>
+        </div>
+        <div class="lrn-sections" id="lrnSections"></div>
+      </div>
+
+      <!-- a lesson -->
+      <div id="lrnLesson" class="panel" hidden>
+        <div class="card les-head lrn-head" id="lrnHead"></div>
+        <div class="card feedback" id="lrnNote" role="status" aria-live="polite">
+          <div class="fb-head"><span class="ico" id="lrnIco"></span><span id="lrnNoteTitle"></span></div>
+          <div class="fb-body" id="lrnNoteBody"></div>
+        </div>
+        <div class="lrn-quiz" id="lrnQuiz" hidden></div>
+        <div class="actions lrn-actions">
+          <button class="btn" id="lrnHint" type="button" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
+            Hint
+          </button>
+          <button class="btn" id="lrnRetry" type="button" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            Retry
+          </button>
+          <button class="btn primary" id="lrnCheck" type="button" hidden>Check</button>
+          <button class="btn primary" id="lrnNext" type="button" hidden>Next step</button>
+        </div>
+        <div class="card lrn-done" id="lrnDone" hidden></div>
+        <div class="card guide">
+          <h2>How lessons work</h2>
+          <ol>
+            <li><b>Drag or tap</b> a piece to move it. Some steps ask you to <b>click squares</b> or pick an answer instead.</li>
+            <li><b>Hint</b> gives a nudge first and shows the move last. Hints and mistakes cost stars, never progress.</li>
+            <li><b>Retry</b> any step as often as you like.</li>
+          </ol>
+        </div>
+      </div>
+    </aside>
+  </main>

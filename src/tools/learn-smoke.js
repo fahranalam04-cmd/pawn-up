@@ -1,0 +1,77 @@
+// Headless smoke test of the Learn view: builds the page with a test script, runs it in headless Chrome/Edge,
+// opens every lesson, starts every step, plays the known answers of the fixed steps, and reports errors.
+// usage: node src/tools/learn-smoke.js [browserPath]   (writes only to the OS temp folder)
+const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
+const root = path.join(__dirname, '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-smoke-'));
+const page = path.join(tmp, 'page.html');
+execFileSync(process.execPath, [path.join(root, 'build.js'), page]);
+let html = fs.readFileSync(page, 'utf8');
+// offline: use the vendored chess.js instead of the CDN copy
+html = html.replace(/<script src="https:\/\/cdnjs[^"]*chess\.min\.js"><\/script>/, () => '<script>var module = undefined;</script><script>' + fs.readFileSync(path.join(root, 'vendor', 'chess.min.js'), 'utf8').replace('</script>', '<\\/script>') + '</script>');
+
+const test = `
+<script>
+(async function () {
+  const out = { errors: [], lessons: [] };
+  window.addEventListener('error', (e) => out.errors.push(String(e.message)));
+  window.addEventListener('unhandledrejection', (e) => out.errors.push('rejection: ' + String(e.reason && e.reason.stack || e.reason)));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const PU = window.PU, T = PU.learn._t;
+    PU.showView('learn');
+    const tiles = document.querySelectorAll('#lrnSections .lrn-tile').length;
+    out.home = { tiles, sections: document.querySelectorAll('#lrnSections .lrn-sec').length, summary: document.getElementById('lrnSummary').textContent };
+    for (const l of PU.learn.lessons) {
+      await PU.learn.open(l.id);
+      await sleep(50);
+      const rec = { id: l.id, steps: T.S.steps.length, types: T.S.steps.map((s) => s.type).join(','), notes: [] };
+      for (let i = 0; i < T.S.steps.length; i++) {
+        try {
+          T.startStep(i);
+          await sleep(30);
+          const st = T.S.step;
+          rec.notes.push(document.getElementById('lrnNoteTitle').textContent);
+          // play known answers on the fixed steps
+          if (st.type === 'mate-in' && st.n === 1 && st.answer) {
+            await sleep(20);
+            const u = st.answer[0]; T.TYPES['mate-in'].move(u.slice(0, 2), u.slice(2, 4));
+            await sleep(30);
+            if (!T.S.stepDone) out.errors.push(l.id + ' step ' + (i + 1) + ': answer did not finish the step');
+          }
+          if (st.type === 'quiz') { T.TYPES.quiz.answer(st.answer); if (!T.S.stepDone) out.errors.push(l.id + ' quiz not done'); }
+          if (st.type === 'find-squares' && !st.followUp) {
+            st.answer.forEach((sq) => T.TYPES['find-squares'].square(sq));
+            T.TYPES['find-squares'].check();
+            if (!T.S.stepDone) out.errors.push(l.id + ' step ' + (i + 1) + ': find-squares answer rejected');
+          }
+          if (st.type === 'route') {
+            const path = []; // BFS path from the page logic is not exposed; walk with hints instead
+            await T.hint(); await T.hint();
+          }
+          if (st.type === 'coords') { T.next(); await sleep(50); T.TYPES.coords.square(T.S.extra.target); if (T.S.extra.score !== 1) out.errors.push('coords click not scored'); }
+        } catch (e) { out.errors.push(l.id + ' step ' + (i + 1) + ': ' + (e.stack || e)); }
+      }
+      T.S.pens = []; T.finish();
+      rec.done = document.getElementById('lrnDone').hidden === false && /What to remember/.test(document.getElementById('lrnDone').textContent);
+      out.lessons.push(rec);
+    }
+    out.state = PU.learn.state();
+  } catch (e) { out.errors.push('fatal: ' + (e.stack || e)); }
+  const pre = document.createElement('pre'); pre.id = 'smoke'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+})();
+</script>`;
+html = html.replace(/<\/body>|$/, (m) => test + m);
+fs.writeFileSync(page, html);
+
+const browser = process.argv[2] || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));
+const dom = execFileSync(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--user-data-dir=' + path.join(tmp, 'profile'), '--virtual-time-budget=60000', '--dump-dom', 'file:///' + page.replace(/\\/g, '/')], { maxBuffer: 64 * 1024 * 1024, timeout: 180000 }).toString();
+const m = /<pre id="smoke">([\s\S]*?)<\/pre>/.exec(dom);
+try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
+if (!m) { console.log('no smoke output (page did not finish)'); process.exit(1); }
+const r = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+console.log('home:', JSON.stringify(r.home));
+r.lessons.forEach((l) => console.log((l.done ? 'ok  ' : 'BAD ') + l.id.padEnd(16) + ' ' + l.steps + ' steps: ' + l.types));
+console.log('errors:', r.errors.length ? '\n  ' + r.errors.join('\n  ') : 'none');
+console.log('saved state lessons:', Object.keys(r.state.lessons).length);
+process.exitCode = r.errors.length || r.lessons.some((l) => !l.done || !l.steps) ? 1 : 0;
