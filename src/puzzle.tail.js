@@ -67,7 +67,7 @@
   if (!PIECE_SETS[S.pieces]) S.pieces = 'cburnett';
   document.documentElement.dataset.pieces = S.pieces;
   // v3 fields: mode, practice themes, review queue { id: [box, dueDay] }, reviews done today, rush best, daily results
-  const defaults = { pmode: 'rated', pthemes: [], review: {}, revDay: { d: '', n: 0 }, revRecent: [], rushBest: 0, rushLast: null, daily: {}, missRun: 0, ptips: {} };
+  const defaults = { pmode: 'rated', pthemes: [], review: {}, revDay: { d: '', n: 0 }, revRecent: [], rushBest: 0, rushLast: null, daily: {}, dkeys: {}, missRun: 0, ptips: {} };
   for (const k in defaults) if (S[k] === undefined || S[k] === null) S[k] = JSON.parse(JSON.stringify(defaults[k]));
   const save = () => {
     S.seen = [...SEEN]; S.solved = [...SOLVED]; S.missed = [...MISSED]; S.fin = [...FIN];
@@ -138,7 +138,14 @@
     return pz.pick({ pool: PUZZLES, rating: S.rating, seen: seenFn, avoid: avoidSet(), recent: recentServed(), weak: weakSet(), missRun: S.missRun, rng: Math.random });
   }
   function pickPractice() {
-    return pz.pickPractice({ pool: PUZZLES, themes: S.pthemes, rating: S.rating, seen: seenFn, avoid: avoidSet(), recent: recentServed(), rng: Math.random });
+    const n = pz.pickPractice({ pool: PUZZLES, themes: S.pthemes, rating: S.rating, seen: seenFn, avoid: avoidSet(), recent: recentServed(), rng: Math.random });
+    if (n) return n;
+    // a small theme you've been through recently: bring back the one you saw longest ago
+    const pool = PUZZLES.filter((p) => pz.matchesAny(p, S.pthemes));
+    if (!pool.length) return null;
+    const others = pool.filter((p) => !P || p.id !== P.id);
+    const at = (id) => S.trail.lastIndexOf(id);
+    return (others.length ? others : pool).sort((a, b) => at(a.id) - at(b.id))[0];
   }
   function rollRevDay() { const d = todayKey(); if (S.revDay.d !== d) S.revDay = { d, n: 0 }; }
   function dueCount() {
@@ -204,11 +211,13 @@
   }
 
   function finishAll() {
+    ++loadToken;   // cancel any reply or solution replay still pending for the old puzzle
     P = null; phase = 'done';
-    setFeedback('good', 'You finished every puzzle here!',
-      '<p>Great work. Pick other themes, or reset your progress below to play them again. Your rating is kept.</p>');
-    $('turnText').textContent = 'All done';
-    $('goalText').textContent = 'Every puzzle in this set is solved.';
+    const empty = mode === 'practice';
+    setFeedback('good', empty ? 'No puzzles for these themes' : 'You finished every puzzle here!',
+      empty ? '<p>Pick other themes above.</p>' : '<p>Great work. Pick other themes, or reset your progress below to play them again. Your rating is kept.</p>');
+    $('turnText').textContent = empty ? 'Nothing here' : 'All done';
+    $('goalText').textContent = empty ? 'Pick other themes.' : 'Every puzzle in this set is solved.';
     syncButtons();
   }
 
@@ -237,8 +246,9 @@
   }
   function syncButtons() {
     const playing = phase === 'play' || phase === 'busy';
-    $('hintBtn').disabled = !P || !playing;
-    $('solBtn').disabled = !P || !playing;
+    // only while it's your move: during animations they would do nothing
+    $('hintBtn').disabled = !P || phase !== 'play';
+    $('solBtn').disabled = !P || phase !== 'play';
     $('retryBtn').disabled = !P || playing || rush.on || mode === 'rush';
     $('skipBtn').hidden = !playing;
     $('nextBtn').hidden = playing;
@@ -315,16 +325,20 @@
   }
   // leaving a puzzle after a wrong move still counts it as played
   function abandon() { if (P && !recorded && failed) finish(false); }
+  // The first wrong move or hint marks the puzzle as touched right away (saved), so a reload or Back can't replay it
+  // for full credit; a wrong move also queues it for review then, not only when the puzzle ends.
+  function touch(miss) {
+    if (!P) return;
+    FIN.add(P.id);
+    if (miss && !(cur.mode === 'review' && !cur.replay && !cur.retry)) pz.reviewMiss(S.review, P.id, today());
+    save();
+  }
+  // milestones only (level, goal, a theme turning Strong, 7- and 30-day streaks), one at a time; the XP bar shows the rest
   function toastEvents(ev) {
-    const parts = [];
-    for (const e of ev) {
-      if (e.type === 'xp' && !rush.on) parts.push('+' + e.amount + ' XP');
-      else if (e.type === 'level') parts.push('Level ' + e.level + '!');
-      else if (e.type === 'goal') parts.push('Daily goal reached');
-      else if (e.type === 'streak') { if (e.n > 1) parts.push(e.n + '-day streak'); if (e.freezeEarned) parts.push('streak freeze earned'); }
-      else if (e.type === 'mastery') parts.push(pz.labelOf(e.theme) + ' is now Strong');
-    }
-    if (parts.length) PU.progress.toast(parts.join(' · '));
+    const pick = (t) => ev.find((e) => e.type === t);
+    const lv = pick('level'), goal = pick('goal'), mas = pick('mastery'), st = ev.find((e) => e.type === 'streak' && (e.n === 7 || e.n === 30));
+    const text = lv ? 'Level ' + lv.level + '!' : st ? st.n + '-day streak!' : goal ? 'Daily goal reached' : mas ? pz.labelOf(mas.theme) + ' is now Strong' : '';
+    if (text) PU.progress.toast(text);
   }
 
   function renderStats() {
@@ -365,6 +379,7 @@
     lastMove = { from, to };
     PU.moveSound(mv, game);
     judge(mv, prevLast);
+    if (phase === 'busy') syncButtons();
   }
 
   function judge(mv, prevLast) {
@@ -397,6 +412,7 @@
       let d = null;
       if (!failed && !hinted) { failed = true; d = applyResult('bad'); }
       else failed = true;
+      touch(true);
       const msg = d !== null && dm() !== 'zen' ? 'Rating ' + (d < 0 ? '−' + Math.abs(d) : '±0') + '. Look again: checks, captures, threats.' : 'Look again: checks, captures, threats.';
       setFeedback('bad', 'Not quite. Try again.', '<p>' + msg + '</p>');
       // the wrong move slides back
@@ -481,6 +497,7 @@
     const exp = expectedMove();
     if (!exp) return;
     if (!hinted && !failed) hinted = true;
+    if (!FIN.has(P.id)) touch(false);
     hintLevel = 2;
     hintSq = [exp.from, exp.to];
     render();
@@ -542,12 +559,19 @@
   function open(id) {
     const p = BY_ID[id];
     if (!p) return;
+    // a daily puzzle stays a daily puzzle when you step back or forward onto it
+    const dk = S.dkeys[id];
+    if (dk && mode === 'daily') { load(p, { mode: 'daily', daily: dk, replay: !!S.daily[dk] }); return; }
     // stepping back through your history: played puzzles are practice runs; unplayed ones count as normal (unrated outside Rated)
     load(p, { mode: mode === 'rated' ? 'rated' : 'practice', replay: replayed(id) });
   }
   // fresh = pick a new puzzle for the current mode (ignore the forward history)
   function next(fresh) {
-    if (rush.on) { if (phase === 'play') { skipRush(); return; } rushNext(); return; }
+    // in a rush, Next after a finished puzzle goes through the strike check (a third strike ends the rush)
+    if (rush.on) { if (phase === 'play') skipRush(); else if (phase !== 'busy') rushAfter(); return; }
+    // skipping a review puzzle: it goes behind the others for now
+    const skippedReview = cur.mode === 'review' && !cur.replay && !cur.retry && P && !recorded ? P.id : null;
+    if (skippedReview) S.revRecent = S.revRecent.filter((x) => x !== skippedReview).concat(skippedReview).slice(-6);
     if (fresh !== true && S.pos < S.trail.length - 1) { abandon(); S.pos++; save(); open(S.trail[S.pos]); return; }
     abandon();
     S.pos = S.trail.length - 1;
@@ -559,7 +583,9 @@
     else if (mode === 'practice') n = pickPractice();
     else if (mode === 'review') {
       rollRevDay();
-      const id = S.revDay.n >= pz.REVIEW_CAP ? null : pz.reviewPick(S.review, today(), S.revRecent, known);
+      let id = S.revDay.n >= pz.REVIEW_CAP ? null : pz.reviewPick(S.review, today(), S.revRecent, known);
+      // the one you just skipped only comes back once nothing else is due
+      if (id && id === skippedReview) id = pz.dueList(S.review, today(), (x) => known(x) && x !== skippedReview)[0] || null;
       if (!id) { reviewDone(); return; }
       reviewIdle = false;
       n = BY_ID[id];
@@ -570,7 +596,14 @@
       ctx.daily = key; ctx.replay = !!S.daily[key];
     }
     if (!n) { finishAll(); return; }
+    // practice can come back to a puzzle you've done (small themes): no XP for that one
+    if (mode === 'practice' && replayed(n.id)) ctx.replay = true;
     pushTrail(n.id);
+    if (ctx.daily) {
+      S.dkeys[n.id] = ctx.daily;
+      const live = new Set(S.trail);
+      for (const k in S.dkeys) if (!live.has(k)) delete S.dkeys[k];
+    }
     load(n, ctx);
   }
   function reviewDone() {
@@ -605,7 +638,11 @@
     opts = opts || {};
     if (!MODES.includes(m)) return;
     if (rush.on && m !== 'rush') endRush('switch');
-    if (opts.themes && opts.themes.length) { S.pthemes = [...new Set(opts.themes.map(pz.chipOf))]; pset.n = 0; pset.clean = 0; }
+    if (opts.themes && opts.themes.length) {
+      // themes with no puzzles in this set are dropped (if none is left, the weakest themes are used)
+      const list = [...new Set(opts.themes.map(pz.chipOf))].filter((t) => countFor(t) > 0);
+      S.pthemes = list; pset.n = 0; pset.clean = 0;
+    }
     if (m === 'practice' && !S.pthemes.length) S.pthemes = weakestThemes().map(pz.chipOf);
     if (m !== mode) { pset.n = 0; pset.clean = 0; }
     mode = m; S.pmode = m; reviewIdle = false; dailyOff = 0;
@@ -667,7 +704,7 @@
   function weakestThemes() {
     if (!PU.progress) return ['fork', 'pin', 'hangingPiece'];
     const th = PU.progress.state().themes;
-    const scored = Object.keys(th).filter((k) => th[k].label !== 'New').sort((a, b) => th[a].mastery - th[b].mastery);
+    const scored = Object.keys(th).filter((k) => th[k].label !== 'New' && countFor(k) > 0).sort((a, b) => th[a].mastery - th[b].mastery);
     const weak = scored.filter((k) => th[k].label === 'Needs practice').concat(scored.filter((k) => th[k].label === 'Learning')).slice(0, 3);
     if (weak.length) return weak;
     return CORE.slice(3).sort((a, b) => ((th[a] && th[a].n) || 0) - ((th[b] && th[b].n) || 0)).slice(0, 3);
@@ -709,7 +746,7 @@
     if (m !== 'full') return;
     // theme mastery grid: the core beginner themes plus anything else you've practised
     const th = st.themes;
-    const keys = CORE.concat(Object.keys(th).filter((k) => !CORE.includes(k) && th[k].effN >= 5).sort((a, b) => th[b].n - th[a].n)).slice(0, 18);
+    const keys = CORE.concat(Object.keys(th).filter((k) => !CORE.includes(k) && th[k].effN >= 5).sort((a, b) => th[b].n - th[a].n)).filter((k) => countFor(k) > 0).slice(0, 18);
     const cls = { New: 'new', Learning: 'learning', 'Needs practice': 'weak', Strong: 'strong' };
     $('masteryGrid').innerHTML = keys.map((k) => {
       const x = th[k], label = x ? x.label : 'New';
@@ -732,7 +769,7 @@
   $('retryBtn').addEventListener('click', () => {
     if (!P || rush.on) return;
     abandon();
-    load(P, { mode: cur.mode === 'rush' || cur.mode === 'review' ? 'practice' : cur.mode, replay: true, retry: true });
+    load(P, { mode: cur.mode === 'rush' || cur.mode === 'review' ? 'practice' : cur.mode, replay: true, retry: true, daily: cur.daily });
   });
   $('pzModes').addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
   $('themeChips').addEventListener('click', (e) => {
@@ -762,6 +799,8 @@
   $('weakBtn').addEventListener('click', () => api.practice(weakestThemes()));
   if (PU.progress) PU.progress.onChange(scheduleProg);
   document.addEventListener('pu:view', (e) => { if (e.detail !== 'puzzles' && rush.on) endRush('left'); });
+  // closing or reloading mid-puzzle after a wrong move still records it (then flush progress, whose own pagehide ran first)
+  window.addEventListener('pagehide', () => { abandon(); if (PU.progress && PU.progress.flush) PU.progress.flush(); });
 
   $('soundBtn').addEventListener('click', () => { PU.sound.muted = !PU.sound.muted; renderStats(); if (!PU.sound.muted) sfx.move(); });
   $('sets').addEventListener('click', (e) => {
@@ -838,6 +877,7 @@
   mode = S.pmode;
   // nothing due: open on Rated rather than an empty board
   if (mode === 'review' && !dueCount()) mode = S.pmode = 'rated';
+  S.pthemes = S.pthemes.filter((t) => countFor(t) > 0);
   if (mode === 'practice' && !S.pthemes.length) S.pthemes = weakestThemes().map(pz.chipOf);
   buildChips();
   renderStats(); renderMode(); renderProg();
