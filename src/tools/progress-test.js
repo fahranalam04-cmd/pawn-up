@@ -176,6 +176,20 @@ t('api: mode persists, bad saved data is repaired, onChange fires', () => {
   assert.strictEqual(calls, 1);
   assert.strictEqual(JSON.parse(st.m['pawnup.prog']).mode, 'full');
 });
+t('api: corrupt saved fields fall back to defaults instead of crashing', () => {
+  for (const bad of [{ streak: null }, { day: null }, { themes: null }, { hist: [null, [1]] }, { themes: { fork: null, pin: { a: 'x' } } }, { streak: { n: 'q', last: 'y' } }, { day: { d: 5 } }, [1, 2], { xp: 'NaN' }]) {
+    const st = mem(); st.setItem('pawnup.prog', JSON.stringify(bad));
+    const pr = P.create({ storage: st, now: clock('2026-12-04T10:00:00').now, debounce: 0 });
+    for (let i = 0; i < 5; i++) pr.record({ kind: 'puzzle', id: 'c' + i, rating: 500, userRating: 500, themes: ['fork', 'pin'], solved: true, clean: true, rated: true, newRating: 500 });
+    const s = pr.state();
+    assert.strictEqual(s.streak, 1, JSON.stringify(bad)); assert.ok(s.xp > 0 && s.themes.fork && s.hist.length === 5);
+  }
+});
+t('streak: a clock going backwards changes nothing', () => {
+  const s = P.applyStreak(P.applyStreak(null, D).s, D + 1).s;
+  const r = P.applyStreak(s, D - 3);
+  assert.strictEqual(r.s.n, 2); assert.strictEqual(r.ev.counted, false); assert.strictEqual(r.s.last, D + 1);
+});
 t('api: rating history is capped at 300', () => {
   const pr = P.create({ storage: mem(), now: clock('2026-12-04T10:00:00').now, debounce: 0 });
   for (let i = 0; i < 320; i++) pr.record({ kind: 'puzzle', id: 'h' + i, rating: 500, userRating: 500, solved: false, rated: true, newRating: i });
