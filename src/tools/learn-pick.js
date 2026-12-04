@@ -56,7 +56,7 @@ const sortR = (a) => a.slice().sort((x, y) => x[3] - y[3] || (x[0] < y[0] ? -1 :
     console.log('hanging', BANK.hanging.length, 'of', pool.length);
   }
 
-  // ---------- threats: in a real position, a sound quiet move that attacks exactly one piece, which can be saved ----------
+  // ---------- threats: in a real position, a sound quiet move that attacks exactly one piece (nothing else of theirs hanging), which can be saved ----------
   if (run("threat")) {
     BANK.threat = [];
     const pool = [];
@@ -65,12 +65,7 @@ const sortR = (a) => a.slice().sort((x, y) => x[3] - y[3] || (x[0] < y[0] ? -1 :
       if (pool.length >= 160) break;
       const before = p[1], g0 = LG.load(before);
       if (!g0 || g0.in_check() || pieces(before) < 14) continue;
-      const cands = g0.moves({ verbose: true }).filter((m) => !m.captured && !m.san.includes('+')).map((m) => LG.uciOf(m)).filter((u) => {
-        const t = LG.threatsAfter(before, u);
-        if (!t || t.threats.length !== 1) return false;
-        const minVal = LG.VAL[t.threats[0].piece];
-        return LG.load(t.fen).moves({ verbose: true }).some((x) => LG.saveCheck(t.fen, LG.uciOf(x), minVal).ok);
-      });
+      const cands = g0.moves({ verbose: true }).filter((m) => !m.captured && !m.san.includes('+')).map((m) => LG.uciOf(m)).filter((u) => !!LG.cleanThreat(before, u));
       if (cands.length) pool.push([before, cands[0]]);
     }
     for (const [before, u] of pool) {

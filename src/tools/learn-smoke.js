@@ -92,12 +92,31 @@ const test = `
       out.puzzle = { done: T.S.stepDone, mate: T.S.g.in_checkmate(), plies: T.S.g.history().length, of: st.moves.length }; }
     // PU.puzzles present (stub with string fields): lessons should use it, and fall back for what it lacks
     const fork = ['r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 'h5f7'];
-    PU.puzzles = { query: (o) => (o.themes && o.themes[0] === 'fork' ? [{ id: 'stub1', fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1', moves: 'g8f8 d1d8', rating: 500, themes: 'fork backRankMate' }] : []), practice: (t) => { out.practiced = t; } };
+    // like the real query(): a puzzle matches if it has ANY of the listed themes; moves[0] is the opponent's set-up move
+    const STUB = [
+      { id: 'stub1', fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1', moves: 'g8f8 d1d8', rating: 500, themes: 'fork backRankMate' },
+      { id: 'stub2', fen: '6k1/p4ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1', moves: 'a7a6 d1d8', rating: 500, themes: 'backRankMate mateIn1 short' }
+    ];
+    PU.puzzles = { query: (o) => STUB.filter((p) => (o.themes || []).some((t) => p.themes.split(' ').includes(t))).slice(0, o.limit || 99), practice: (t) => { out.practiced = t; } };
     await PU.learn.open('tac-fork');
     out.stub = { steps: T.S.steps.length, usedStub: T.S.steps.some((s) => s.puzzleId === 'stub1') };
     T.S.pens = []; T.finish();
     document.querySelector('[data-lact="practice"]').click();
+    // back rank: only the puzzle with BOTH backRankMate and mateIn1 may be used
+    await PU.learn.open('mate-backrank');
+    out.stub.backRank = T.S.steps.some((s) => s.puzzleId === 'stub2') && !T.S.steps.some((s) => s.puzzleId === 'stub1');
     delete PU.puzzles;
+    // keyboard: h asks for a hint (Learn tab only), and the board takes arrows + Space on square-picking steps
+    document.body.dataset.view = 'learn';
+    await PU.learn.open('safe-hanging');
+    await new Promise((r) => setTimeout(r, 50));
+    const hn = T.S.hintN;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }));
+    const bd = document.getElementById('lrnBoard');
+    bd.focus();
+    const kd = (key) => bd.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    kd('ArrowUp'); const cur = T.S.kcur; kd(' ');
+    out.keys = { hint: T.S.hintN === hn + 1, cursor: cur, marked: !!(T.S.marks[cur]) || !T.S.g.get(cur) };
     // the engine opponent: in "Catch it!" White (the engine) moves first
     await PU.learn.open('end-square');
     T.startStep(3);
@@ -123,7 +142,7 @@ console.log('errors:', r.errors.length ? '\n  ' + r.errors.join('\n  ') : 'none'
 console.log('line (Legal\'s trap):', JSON.stringify(r.line));
 console.log('punish (Scholar ...Nf6??):', JSON.stringify(r.punish));
 console.log('puzzle (mate in 2):', JSON.stringify(r.puzzle));
-console.log('saved state lessons:', Object.keys(r.state.lessons).length, '| engine drill:', JSON.stringify(r.engine), '| puzzles stub:', JSON.stringify(r.stub), 'practice ->', JSON.stringify(r.practiced));
-const played = r.line && r.line.done && r.line.mate && r.punish && r.punish.sawMate && r.punish.waiting && r.punish.restoredPlies === 5 && r.puzzle && r.puzzle.done && r.engine && r.engine.moved && r.stub && r.stub.usedStub;
+console.log('saved state lessons:', Object.keys(r.state.lessons).length, '| engine drill:', JSON.stringify(r.engine), '| puzzles stub:', JSON.stringify(r.stub), 'practice ->', JSON.stringify(r.practiced), '| keys:', JSON.stringify(r.keys));
+const played = r.line && r.line.done && r.line.mate && r.punish && r.punish.sawMate && r.punish.waiting && r.punish.restoredPlies === 5 && r.puzzle && r.puzzle.done && r.engine && r.engine.moved && r.stub && r.stub.usedStub && r.stub.backRank && r.keys && r.keys.hint && r.keys.cursor && r.keys.marked;
 console.log(played ? 'PLAYED FLOWS OK' : 'PLAYED FLOWS FAILED');
 process.exitCode = r.errors.length || r.lessons.some((l) => !l.done || !l.steps) || !played ? 1 : 0;

@@ -38,9 +38,9 @@
         { type: 'route', from: 'g1', to: 'e5', n: 2, title: 'g1 to e5 in 2 moves',
           text: 'Bring the knight to the marked square in exactly 2 moves. Drag it, or tap it and then tap where it should land.' },
         { type: 'route', from: 'd4', to: 'e5', n: 2, title: 'One step diagonally: 2 moves',
-          text: 'The square diagonally next to a knight is never one jump away. It always takes 2 moves. Try it: d4 to e5.' },
+          text: 'The square diagonally next to a knight is never one jump away. In the open it takes 2 moves (near a corner, even more). Try it: d4 to e5.' },
         { type: 'route', from: 'd4', to: 'd5', n: 3, title: 'One step forward: 3 moves',
-          text: 'The square straight in front of a knight is even worse: 3 moves. Find a route from d4 to d5.' },
+          text: 'The square straight in front of a knight takes 3 moves. Find a route from d4 to d5.' },
         { type: 'route', from: 'a1', to: 'b2', n: 4, title: 'Stuck in the corner: 4 moves',
           text: 'Knights hate corners. From a1, the square b2 is right next to you, yet it takes 4 moves to get there. Can you find a way?' },
         { type: 'route', from: 'b1', to: 'f7', n: 4, title: 'Long trip: b1 to f7',
@@ -62,7 +62,7 @@
           hints: ['Look at White’s first rank.', 'The rook on d8 can go all the way down.'] },
         { type: 'play-best', fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1', acceptIf: 'noMateIn1', title: 'Defend: stop Rd8#',
           text: 'Now you are Black and White threatens Rd8, checkmate. You have no rook to block with. Make a move that gives your king an escape square.',
-          hints: ['If White plays Rd8+, where could your king go? Nowhere yet!', 'Move one of the pawns in front of your king, or step the king off the back row.'],
+          hints: ['If White plays Rd8+, where could your king go? Nowhere yet!', 'Push one of the pawns in front of your king (h6 is the classic), so the king gets a square on the next row. Kf8, heading for e7, also works.'],
           onSuccess: 'Your king can now escape if the rook checks. That little pawn move is called making “luft” (German for air).' },
         { gen: 'puzzles', themes: ['backRankMate', 'mateIn1'], bank: 'backRankMate', count: 3, min: 400, max: 1000,
           text: 'A real position from a game. Find the back-rank checkmate.' }
@@ -110,7 +110,7 @@
       remember: 'The rook makes a box; your king helps shrink it. If the rook is attacked, move it to the far end of its row. Kings face to face, then the rook checks on the edge.',
       steps: [
         { type: 'mate-in', n: 1, fen: 'k7/8/1K6/8/8/8/8/7R w - - 0 1', answer: ['h1h8'], title: 'The finish: mate in 1',
-          text: 'Here is the final picture. Your king faces theirs, so it covers the escape squares. The rook checks along the back row.',
+          text: 'Here is the final picture. Your king on b6 guards a7 and b7, so their king can’t step forward. The rook checks along the back row.',
           hints: ['Which squares does your king take away from the black king?', 'The rook can check on the 8th row from far away.'] },
         { type: 'play-vs-engine', fen: '8/8/8/4k3/8/8/8/R3K3 w - - 0 1', side: 'w', opp: { depth: 8 },
           goal: { mate: true, cap: 50, star3: 20, star2: 30 }, title: 'Mate with King and Rook',
@@ -387,7 +387,7 @@
           text: 'White has a queen; Black has a bishop instead. That is a huge advantage, but the game isn’t won yet. Castle, keep your pieces protected, and trade when you can.' },
         { type: 'play-vs-engine', fen: 'r1b2rk1/pp3ppp/2n5/8/8/2N5/PPP2PPP/R2QK2R w KQ - 0 1', side: 'w', opp: { depth: 6, multipv: 3, T: 60 },
           goal: { mate: true, cap: 60, star3: 40, star2: 50, minLead: 3 }, title: 'Convert the win',
-          text: 'Play it out against a club-level opponent and checkmate. Don’t let your lead drop below a rook’s worth. Aim to mate within 40 moves.',
+          text: 'Play it out against a club-level opponent and checkmate. Don’t let your lead drop below 3 points (a knight’s worth). Aim to mate within 40 moves.',
           hints: ['Castle first and connect your rooks.', 'Before every move: what can they take after it?', 'Trade pieces when you can; then bring the queen and rooks up against the king.'],
           playFrom: { botRating: 800, title: 'Convert a won position', goal: 'Win with the extra queen' } }
       ]
@@ -511,44 +511,48 @@
     "r2q2k1/pp4pp/7r/4B1N1/3PbP2/8/PPPQ4/R3R1K1 b - - 0 24",
     "3Q1rk1/1p3pp1/p1p4p/5Q2/3R4/4r3/PqP3PP/2R3K1 b - - 0 22",
     "2r5/pp3kpp/1b2b1q1/8/3r1PP1/2Qp3P/PPPN3K/4RR2 w - - 4 30"],
-    "threat":[["r3r1k1/pbp2ppp/1p1q4/3p4/3P1N2/2P1RP2/PP1Q2PP/5RK1 b - - 0 20",
-    "b7a6",["f1e1",
-    "f1d1",
-    "f1a1",
-    "f1c1"]],
-    ["4r1k1/1p3ppp/b1p2n2/2P5/1P1q4/P3N1P1/Q4PBP/4R1K1 w - - 0 26",
+    "threat":[["4r1k1/1p3ppp/b1p2n2/2P5/1P1q4/P3N1P1/Q4PBP/4R1K1 w - - 0 26",
     "b4b5",["a6b5",
     "d4c3"]],
-    ["r7/1p1bkr2/4p3/p7/3bB3/P4N2/1P4PP/R3B2K w - - 0 27",
-    "e4g6",["f7f8",
-    "f7g7"]],
     ["r5k1/p2b4/1ppb1rBp/3p2pP/3P4/2P1RP2/P1PB2K1/4R3 b - - 9 25",
     "d6f4",["e3e7",
     "e3e2"]],
-    ["3r1rk1/p4pp1/1p2pq1p/5n2/2Bb2Q1/P7/1P3PPP/2BRR1K1 b - - 1 22",
-    "d8c8",["c4a6",
-    "b2b3"]],
     ["rnb1kbr1/ppp3pp/8/3p2q1/4p1N1/7P/PPPP1PP1/RNBQK2R b KQq - 0 7",
     "h7h5",["d2d4",
     "d2d3"]],
+    ["2r1q1k1/1p3ppp/8/p2Rr1b1/2P5/1PN2BPb/P6P/R2Q3K w - - 5 31",
+    "f3g2",["h3g2",
+    "h3f5"]],
     ["r4rk1/pb2bp1p/1pq1p1p1/2p5/P2P4/3BPNP1/1PQ2PP1/2R2RK1 w - - 0 18",
     "d4d5",["e6d5"]],
     ["2r2r1k/4q1pp/3p1p2/p2BnRPP/1p3Q2/1P6/P1P2R1K/8 b - - 0 33",
     "c8c5",["f2d2",
+    "d5e4",
     "f4e4",
-    "d5e4"]],
+    "d5c4"]],
     ["rn1qk2r/pp3p1p/2pb1np1/4p3/2B1P1b1/2N2N2/PPPP2PP/R1BQ1RK1 w kq - 4 9",
-    "h2h3",["g4e6",
-    "g4f3",
-    "h7h5",
-    "d8b6"]],
-    ["r4rk1/pp3ppp/4p3/q1P1n3/2Q3P1/2N3P1/PP3P2/3R1RK1 w - - 6 20",
-    "c4b5",["a5b5",
-    "a5c7"]],
-    ["4rqk1/1p3p1p/2p3p1/2PpN3/1P1nnQ2/P2B4/5PPP/R5K1 w - - 2 25",
-    "e5d7",["f8e7"]],
-    ["4rk2/2r1b3/p2p1p1p/2nP1Pp1/1p6/1P2R1B1/4BP1P/4R1K1 w - - 4 35",
-    "e2b5",["a6b5"]]],
+    "h2h3",["g4f3",
+    "d6c5",
+    "g4e6"]],
+    ["r3r3/p1pp2kp/1pn3p1/5p2/2BP1P2/2P1qN2/P4Q2/R4K1R w - - 2 20",
+    "c4f7",["g7f7",
+    "e3f2",
+    "e3d3"]],
+    ["r1b1r1k1/p2p1ppp/1p1B4/8/4N1n1/5PP1/PP5P/3RR1K1 b - - 0 23",
+    "f7f5",["e4c3",
+    "f3g4",
+    "e4c5",
+    "e4d2"]],
+    ["r2qkbnr/p5pp/4p1n1/1p1pPp1Q/2pP4/2P2N1P/PP1B1PP1/R3KB1R w KQkq - 0 13",
+    "d2g5",["f8e7",
+    "d8d7",
+    "g8e7",
+    "d8c7"]],
+    ["1r3rk1/1p3ppp/2p2q2/p2pnP2/P7/1B5P/1PP2PP1/R2QR1K1 w - - 0 18",
+    "f2f4",["e5d7"]],
+    ["3k1r2/p1p3bb/Q2p2p1/6P1/3P1r1P/1P4q1/PBPN4/2K2R1R w - - 5 31",
+    "a6d3",["f4f1",
+    "g3d3"]]],
     "blunder":[["r5k1/4r1pp/pp3B2/2pn4/4N1b1/2P5/PPP2PPP/R3R1K1 b - - 0 20",
     "d5f6",false,
     "e4f6"],
@@ -663,18 +667,46 @@
       return null;
     }
 
-    // did the move `uci` (side to move in fen) save the threatened material? minVal: value of the threatened piece
+    // did the move `uci` (side to move in fen) save the threatened material? Fails if any piece that was hanging
+    // before the move still hangs where it stood, or if a piece worth minVal or more now hangs, or if it allows mate.
     function saveCheck(fen, uci, minVal) {
       const g = load(fen);
       if (!g) return { ok: false };
       const side = g.turn();
+      const before = new Set(hangingInfo(fen, [side]).map((h) => h.sq));
       const m = g.move(toMove(uci));
       if (!m) return { ok: false };
       if (g.in_checkmate()) return { ok: true, mate: true, move: m };
       const mate = mateIn1(g);
       if (mate) return { ok: false, mate, move: m };
-      const still = hangingInfo(g.fen(), [side]).filter((h) => VAL[h.piece] >= minVal);
+      const still = hangingInfo(g.fen(), [side]).filter((h) => VAL[h.piece] >= minVal || (before.has(h.sq) && h.sq !== m.to));
       return { ok: !still.length, still, move: m };
+    }
+
+    // a fair "what's the threat?" drill: after the opponent's quiet move exactly one piece (worth 3+) is newly
+    // hanging, nothing else of that side hangs (so the answer is unambiguous), and some move saves it
+    function cleanThreat(before, uci) {
+      const t = threatsAfter(before, uci);
+      if (!t || t.threats.length !== 1) return null;
+      const vic = t.threats[0];
+      const all = hangingInfo(t.fen, [vic.color]);
+      if (all.length !== 1 || all[0].sq !== vic.sq) return null;
+      const minVal = VAL[vic.piece];
+      if (!load(t.fen).moves({ verbose: true }).some((x) => saveCheck(t.fen, uciOf(x), minVal).ok)) return null;
+      return { fen: t.fen, move: t.move, vic, minVal };
+    }
+
+    // choose n puzzles that carry every theme in `themes` from a query result (which may match any theme)
+    function pickPuzzles(list, themes, n, shuffleFn) {
+      const seen = new Set(), out = [];
+      (Array.isArray(list) ? list : []).forEach((p) => {
+        const q = normPuzzle(p);
+        if (!q || seen.has(q.fen) || !themes.every((t) => q.themes.indexOf(t) >= 0)) return;
+        seen.add(q.fen); out.push(q);
+      });
+      const mid = out.filter((p) => p.themes.indexOf('endgame') < 0);
+      const pool = mid.length >= n ? mid : out;
+      return (shuffleFn ? shuffleFn(pool) : pool).slice(0, n);
     }
 
     function knightDist(from, to) {
@@ -731,13 +763,14 @@
 
     // ---------- the judge: one verdict per step type ----------
     // returns { result: 'success' | 'continue' | 'miss' (undo and try again) | 'fail' (step over, retry), reason, ... }
+    function drawReason(g) { return g.in_threefold_repetition() ? 'repetition' : g.insufficient_material() ? 'insufficient' : 'draw'; }
     function checkStep(step, st) {
       const g = st.g;
       switch (step.type) {
         case 'mate-in':
           if (g.in_checkmate()) return { result: 'success', reason: 'mate' };
           if (g.in_stalemate()) return { result: 'fail', reason: 'stalemate' };
-          if (g.in_draw()) return { result: 'fail', reason: 'draw' };
+          if (g.in_draw()) return { result: 'fail', reason: drawReason(g) };
           if (st.userMoves >= step.n) return { result: step.n === 1 ? 'miss' : 'fail', reason: 'notmate' };
           return { result: 'continue' };
         case 'play-vs-engine': {
@@ -751,10 +784,10 @@
           }
           if (goal.promote) {
             const c = count(g, me);
-            if (st.after === 'user' && st.move && st.move.promotion && !hangingInfo(g.fen(), [me]).some((h) => h.sq === st.move.to)) return { result: 'success', reason: 'promoted' };
+            if (st.after === 'user' && st.move && (st.move.promotion === 'q' || st.move.promotion === 'r') && !hangingInfo(g.fen(), [me]).some((h) => h.sq === st.move.to)) return { result: 'success', reason: 'promoted' };
             if (!c.p && !c.q && !c.r) return { result: 'fail', reason: 'lostpawn' };
           }
-          if (g.in_draw()) return { result: 'fail', reason: 'draw' };
+          if (g.in_draw()) return { result: 'fail', reason: drawReason(g) };
           if (goal.minLead != null && st.after === 'user' && material(g, me) - material(g, op) < goal.minLead) return { result: 'fail', reason: 'lead' };
           if (st.after === 'user' && goal.cap && st.userMoves >= goal.cap) return { result: 'fail', reason: 'cap' };
           return { result: 'continue' };
@@ -805,7 +838,7 @@
       return { id: p.id || p.fen, fen: p.fen, moves, rating: p.rating || 0, themes };
     }
 
-    return { VAL, FILES, SQS, other, load, withTurn, toMove, uciOf, hangingInfo, threatsAfter, mateIn1, saveCheck, knightDist, knightJumps, count, material, kingSq, heuristicMove, checkStep, starsFor, normPuzzle };
+    return { VAL, FILES, SQS, other, load, withTurn, toMove, uciOf, hangingInfo, threatsAfter, cleanThreat, pickPuzzles, mateIn1, saveCheck, knightDist, knightJumps, count, material, kingSq, heuristicMove, checkStep, starsFor, normPuzzle };
   }
 
   if (typeof module !== 'undefined' && module.exports && typeof document === 'undefined') {
@@ -840,7 +873,14 @@
   // ---------- saved state: localStorage 'pawnup.learn' ----------
   const KEY = 'pawnup.learn';
   let ST = { v: 1, lessons: {}, coords: {} };
-  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && typeof s === 'object' && s.lessons) ST = Object.assign(ST, s); } catch (e) {}
+  const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (isObj(s)) {
+      if (isObj(s.lessons)) Object.keys(s.lessons).forEach((k) => { const r = s.lessons[k]; if (isObj(r)) ST.lessons[k] = { done: !!r.done, stars: Math.max(0, Math.min(3, r.stars | 0)), last: r.last | 0, runs: r.runs | 0, at: +r.at || 0 }; });
+      if (isObj(s.coords)) ['w', 'b'].forEach((c) => { if (Number.isFinite(s.coords[c])) ST.coords[c] = s.coords[c]; });
+    }
+  } catch (e) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) {} };
   const zen = () => !!(PU.progress && PU.progress.mode === 'zen');
   const starHTML = (n) => '<span class="lrn-stars" aria-label="' + n + ' of 3 stars">' + [0, 1, 2].map((i) => '<i class="' + (i < n ? 'on' : '') + '">★</i>').join('') + '</span>';
@@ -861,12 +901,34 @@
     const sq = board.sqAt(e.clientX, e.clientY);
     if (sq) T.square(sq);
   });
+  // keyboard for square-picking steps: Tab to the board, arrows move a cursor, Space or Enter marks the square
+  const boardEl = $('lrnBoard');
+  boardEl.tabIndex = 0;
+  const pickStep = () => { const T = S.step && TYPES[S.step.type]; return T && T.square && !S.stepDone ? T : null; };
+  boardEl.addEventListener('keydown', (e) => {
+    const T = pickStep();
+    if (!T) return;
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (d) {
+      e.preventDefault();
+      const [c, r] = board.cr(S.kcur || 'e4');
+      const nc = Math.max(0, Math.min(7, c + d[0])), nr = Math.max(0, Math.min(7, r + d[1]));
+      S.kcur = LG.SQS.find((s) => { const x = board.cr(s); return x[0] === nc && x[1] === nr; }) || S.kcur;
+      boardEl.setAttribute('aria-label', 'Lesson board, square ' + S.kcur);
+      renderMarks();
+    } else if ((e.key === ' ' || e.key === 'Enter') && S.kcur) {
+      e.preventDefault(); e.stopPropagation();
+      T.square(S.kcur);
+    }
+  });
+  boardEl.addEventListener('focus', () => { if (pickStep()) { S.kcur = S.kcur || 'e4'; renderMarks(); } });
+  boardEl.addEventListener('blur', () => { if (S.kcur) { S.kcur = null; renderMarks(); } });
 
   // ---------- lesson state ----------
   const S = {
     L: null, steps: [], i: 0, step: null, token: 0, pens: [], graded: 0, stepPen: 0, hintN: 0, stepDone: false,
     g: null, last: null, side: 'w', waiting: false, marks: {}, zone: [], big: '', userMoves: 0, idx: 0, ply: 0,
-    timer: null, extra: {}
+    timer: null, extra: {}, kcur: null
   };
   const engineOK = () => !!(PU.Engine && PU.Engine.analyse);
   const stopEngine = () => { try { if (PU.Engine && PU.Engine.cancel) PU.Engine.cancel('learn'); } catch (e) {} };
@@ -892,6 +954,7 @@
     const put = (sq, cls) => { const [c, r] = board.cr(sq); html += '<i class="lrn-m ' + cls + '" style="left:' + c * 12.5 + '%;top:' + r * 12.5 + '%"></i>'; };
     S.zone.forEach((sq) => put(sq, 'zone'));
     Object.keys(S.marks).forEach((sq) => put(sq, S.marks[sq]));
+    if (S.kcur && pickStep()) put(S.kcur, 'kcur');
     if (S.big) html += '<div class="lrn-big">' + esc(S.big) + '</div>';
     marksEl.innerHTML = html;
   }
@@ -913,7 +976,7 @@
     const st = S.step;
     setNote(kind || '', title || st.title || 'Your move', P(esc(st.text || '')) + (extraHTML || ''), kind === 'good' ? ICO.ok : kind === 'bad' ? ICO.bad : kind === 'hint' ? ICO.bulb : null);
   }
-  function meter(t) { $('lrnMeter').textContent = t || ''; }
+  function meter(t) { const el = $('lrnMeter'); if (el.textContent !== (t || '')) el.textContent = t || ''; }
   function buttons(o) {
     $('lrnHint').hidden = !o.hint;
     $('lrnRetry').hidden = !o.retry;
@@ -987,21 +1050,15 @@
     let list = [];
     const seen = new Set();
     const add = (p) => { const q = LG.normPuzzle(p); if (q && !seen.has(q.fen)) { seen.add(q.fen); list.push(q); } };
+    // query() matches ANY listed theme, so ask for the first theme (no limit) and keep puzzles that have them all
     if (PU.puzzles && PU.puzzles.query) {
       for (const excludeSeen of [true, false]) {
         if (list.length >= n) break;
         try {
-          const r = await Promise.resolve(PU.puzzles.query({ themes: spec.themes, minRating: spec.min || 400, maxRating: spec.max || 1000, limit: n * 3, excludeSeen }));
-          (Array.isArray(r) ? r : []).forEach((p) => {
-            const t = Array.isArray(p.themes) ? p.themes : String(p.themes || '').split(/\s+/);
-            if (spec.themes.every((x) => t.indexOf(x) >= 0)) add(p);
-          });
+          const r = await Promise.resolve(PU.puzzles.query({ themes: [spec.themes[0]], minRating: spec.min || 400, maxRating: spec.max || 1000, excludeSeen }));
+          LG.pickPuzzles(r, spec.themes, n, shuffle).forEach(add);
         } catch (e) {}
       }
-      // prefer middlegame positions for tactics
-      const mid = list.filter((p) => p.themes.indexOf('endgame') < 0);
-      if (mid.length >= n) list = mid;
-      shuffle(list);
     }
     if (list.length < n) shuffle(((BANK.puzzles || {})[spec.bank] || []).slice()).forEach((x) => add({ fen: x[0], moves: x[1], themes: spec.themes }));
     return list.slice(0, n);
@@ -1048,15 +1105,13 @@
   }
   async function threatSteps(spec) {
     const n = spec.count || 5, steps = [];
+    // authored items (ok list given) were checked by learn-verify.js; live ones get the full clean-threat test
     const make = (before, u, ok) => {
-      const t = LG.threatsAfter(before, u);
-      if (!t || t.threats.length !== 1) return null;
-      const vic = t.threats[0];
-      // there must be a way to save it
-      const g = load(t.fen);
-      const saves = g.moves({ verbose: true }).filter((m) => LG.saveCheck(t.fen, uciOf(m), VAL[vic.piece]).ok);
-      if (!saves.length) return null;
-      return { type: 'find-squares', fen: t.fen, before, setupMove: u, answer: [vic.sq], info: t.threats, followUp: 'save', ok: ok || [], minVal: VAL[vic.piece], orientation: other(load(before).turn()), title: 'What’s the threat?', text: spec.text };
+      let t;
+      if (ok) { t = LG.threatsAfter(before, u); if (!t || t.threats.length !== 1) return null; t.vic = t.threats[0]; }
+      else { t = LG.cleanThreat(before, u); if (!t) return null; }
+      const vic = t.vic;
+      return { type: 'find-squares', fen: t.fen, before, setupMove: u, answer: [vic.sq], info: [vic], followUp: 'save', ok: ok || [], minVal: VAL[vic.piece], orientation: other(load(before).turn()), title: 'What’s the threat?', text: spec.text };
     };
     // live from puzzles: the solver's first move attacks something of the side that just moved
     shuffle(await puzzlePositions(60)).forEach((p) => {
@@ -1103,7 +1158,7 @@
           const g = load(ex.fen); const m0 = g.move(toMove(ex.moves[0]));
           const sol = load(g.fen()).move(toMove(ex.moves[1]));
           out.push({ type: 'info', puzzleId: ex.id, fen: g.fen(), lastMove: { from: m0.from, to: m0.to }, orientation: g.turn(), arrows: [{ from: sol.from, to: sol.to, color: ARROW.best }],
-            title: 'The idea', text: L.intro + ' In this example the arrow shows the winning move, ' + sol.san + '.' });
+            title: 'The idea in a real game', text: 'Your opponent has just moved. The arrow shows the winning move, ' + sol.san + '. Look at what it attacks, then try the puzzles yourself.' });
         }
         ps.forEach((p) => out.push(puzzleStep(p, st, L)));
       } else if (st.gen === 'hanging') out.push(...(await hangingSteps(st)));
@@ -1181,23 +1236,29 @@
     if (!st || S.stepDone) return;
     const T = TYPES[st.type];
     const texts = (T.hints ? T.hints(st) : st.hints || []).slice();
-    S.stepPen++;
     if (S.hintN < texts.length) {
+      S.stepPen++;
       const t = texts[S.hintN++];
       stepNote(P('<b>Hint:</b> ' + esc(t)), 'hint', 'Hint');
       if (T.hintMarks) T.hintMarks(S.hintN);
       return;
     }
-    S.hintN++;
-    if (T.showAnswer) { await T.showAnswer(); return; }
-    stepNote(P('No more hints for this one. Take your time: look at every check and capture.'), 'hint', 'Hint');
+    if (S.extra.hintBusy) return;
+    S.extra.hintBusy = true;
+    const tok = S.token;
+    // showAnswer: true = showed something (costs a hint), false = nothing to show, null = nothing now (it wrote its own note or it is not your turn)
+    let shown = false;
+    try { if (T.showAnswer) shown = await T.showAnswer(); } finally { if (tok === S.token) S.extra.hintBusy = false; }
+    if (tok !== S.token) return;
+    if (shown) { S.stepPen++; S.hintN++; return; }
+    if (shown === false) stepNote(P('No more hints for this one. Take your time: look at every check and capture.'), 'hint', 'Hint');
   }
-  async function engineBest(fen, tok) {
-    if (!engineOK()) return null;
-    meter('Thinking…');
+  // the engine's move for the current position; null if the engine is missing or the position moved on meanwhile
+  async function engineBest(tok) {
+    if (!engineOK() || !S.g) return null;
+    const fen = S.g.fen();
     const r = await PU.Engine.analyse(fen, { depth: 12, multipv: 1, movetime: 1500, tag: 'learn' });
-    if (tok !== S.token) return null;
-    meter('');
+    if (tok !== S.token || !S.g || S.g.fen() !== fen) return null;
     return r && r.lines && r.lines.length ? r.lines[0].pv[0] : null;
   }
   function arrowFor(u, color) { board.arrows = [{ from: u.slice(0, 2), to: u.slice(2, 4), color: color || ARROW.best }]; board.render(); }
@@ -1323,7 +1384,6 @@
       const st = S.step;
       if (st.refute) {
         board.arrows = [{ from: st.candidate.slice(0, 2), to: st.candidate.slice(2, 4), color: ARROW.next, op: 0.5 }];
-        const g = load(st.fen); g.move(toMove(st.candidate));
         board.arrows.push({ from: st.refute.slice(0, 2), to: st.refute.slice(2, 4), color: ARROW.bad });
         board.render();
       }
@@ -1352,11 +1412,12 @@
       S.waiting = false;
       const v = LG.checkStep(st, { g: S.g, userMoves: S.userMoves });
       if (v.result === 'success') return stepOK(P('Checkmate! ' + esc(m.san) + (st.n > 1 ? ' finished it in ' + S.userMoves + ' moves.' : '')));
-      if (v.result === 'fail') return stepFail(P(v.reason === 'stalemate' ? 'Stalemate! The king had no legal move but was not in check, so it is a draw.' : v.reason === 'draw' ? 'That position is a draw.' : 'That was ' + st.n + ' moves and it is not checkmate yet.'));
+      if (v.result === 'fail') return stepFail(P(v.reason === 'stalemate' ? 'Stalemate! The king had no legal move but was not in check, so it is a draw.' : v.reason === 'repetition' ? 'Draw by repetition.' : v.reason === 'draw' || v.reason === 'insufficient' ? 'That position is a draw.' : 'That was ' + st.n + ' moves and it is not checkmate yet.'));
       if (v.result === 'miss') {
         const ks = S.g.moves({ verbose: true }).filter((x) => x.piece === 'k').map((x) => x.to);
         const why = S.g.in_check() ? (ks.length ? 'Check, but not mate: the king can still escape to ' + ks.join(', ') + '.' : 'Check, but not mate: the check can be blocked or the checking piece captured.') : esc(m.san) + ' is not check. A checkmate move must attack the king.';
         miss(P(why));
+        S.userMoves--;
         undoUser();
         return;
       }
@@ -1370,9 +1431,13 @@
     hints: (st) => st.hints || ['Look at every check you can give.', 'Which squares can the king escape to? Take them away.'],
     async showAnswer() {
       const st = S.step, tok = S.token;
-      const u = S.userMoves === 0 && st.answer ? st.answer[0] : await engineBest(S.g.fen(), tok);
-      if (tok !== S.token) return;
-      if (u) { arrowFor(u); stepNote(P('The arrow shows the move. Play it on the board.'), 'hint', 'Here’s the move'); }
+      if (!S.waiting) return null;
+      const fen0 = S.g.fen();
+      const u = S.userMoves === 0 && st.answer ? st.answer[0] : await engineBest(tok);
+      if (tok !== S.token || S.g.fen() !== fen0) return null;
+      if (!u) return false;
+      arrowFor(u); stepNote(P('The arrow shows the move. Play it on the board.'), 'hint', 'Here’s the move');
+      return true;
     }
   };
 
@@ -1441,17 +1506,23 @@
     hintMarks() {},
     async showAnswer() {
       const st = S.step, tok = S.token;
+      if (!S.waiting) return null;
       let u = st.moves ? st.moves[S.idx] : st.accept && st.accept.length ? st.accept[0] : null;
-      if (!u) u = await engineBest(S.g.fen(), tok);
-      if (tok !== S.token || !u) return;
+      const fen0 = S.g.fen();
+      if (!u) u = await engineBest(tok);
+      if (tok !== S.token || S.g.fen() !== fen0) return null;
+      if (!u) return false;
       arrowFor(u);
       stepNote(P('The arrow shows the move. Play it on the board.'), 'hint', 'Here’s the move');
+      return true;
     }
   };
 
   const FAIL_TEXT = {
     stalemate: 'Stalemate! Their king had no legal move but was not in check, so the game is a draw. Always leave the king a square, unless you are giving check.',
     draw: 'The game ended in a draw.',
+    repetition: 'Draw by repetition: the same position came up three times. Try a different plan to make progress.',
+    insufficient: 'Draw: there isn’t enough material left to checkmate.',
     mated: 'You were checkmated.',
     cap: 'You ran out of moves for this round.',
     promoted: 'The pawn became a queen. Head for the corner sooner next time.',
@@ -1512,10 +1583,14 @@
     hints: (st) => st.hints || [],
     async showAnswer() {
       const tok = S.token;
-      if (!S.waiting) return;
-      const u = await engineBest(S.g.fen(), tok);
-      if (tok !== S.token) return;
-      if (u) { arrowFor(u); stepNote(P('The arrow shows a strong move here.'), 'hint', 'A good move'); } else stepNote(P('No more hints here. Keep their king boxed in and check for stalemate before every move.'), 'hint', 'Hint');
+      if (!S.waiting) return null;
+      const fen0 = S.g.fen();
+      const u = await engineBest(tok);
+      // you moved while it was thinking: the answer is for an old position, so show nothing
+      if (tok !== S.token || S.g.fen() !== fen0) return null;
+      if (u) { arrowFor(u); stepNote(P('The arrow shows a strong move here.'), 'hint', 'A good move'); return true; }
+      stepNote(P('No more hints here. Keep their king boxed in and check for stalemate before every move.'), 'hint', 'Hint');
+      return null;
     }
   };
 
@@ -1527,10 +1602,11 @@
       buttons({ hint: true, check: true });
       S.phase = 'find';
       if (st.before && st.setupMove) {
+        S.phase = 'wait';
         showBoard(load(st.before), null);
         stepNote(P('Watch your opponent’s move…'), '', st.title);
         S.g = load(st.before);
-        oppPlays(st.setupMove, tok, 700).then((r) => { if (r && tok === S.token) { S.extra.startLast = S.last; stepNote('', '', st.title); } });
+        oppPlays(st.setupMove, tok, 700).then((r) => { if (r && tok === S.token) { S.phase = 'find'; S.extra.startLast = S.last; stepNote('', '', st.title); } });
       } else {
         showBoard(load(st.fen), null);
         stepNote('', '', st.title);
@@ -1580,7 +1656,8 @@
       if (v.missed.length) parts.push(v.missed.length === 1 ? 'There is one more to find.' : 'There are ' + v.missed.length + ' more to find.');
       if (v.extra.length) parts.push('The red ' + (v.extra.length === 1 ? 'one is' : 'ones are') + ' not hanging: ' + (v.extra.length === 1 ? 'it is' : 'they are') + ' defended, or not attacked at all.');
       miss(P(parts.join(' ')));
-      setTimeout(() => { v.extra.forEach((s) => { if (S.marks[s] === 'bad') delete S.marks[s]; }); renderMarks(); }, 1400);
+const tok = S.token;
+      setTimeout(() => { if (tok !== S.token) return; v.extra.forEach((s) => { if (S.marks[s] === 'bad') delete S.marks[s]; }); renderMarks(); }, 1400);
     },
     toSave(list, revealed) {
       const st = S.step, h = st.info[0];
@@ -1622,14 +1699,15 @@
       const st = S.step;
       if (S.phase === 'find') {
         const sq = st.answer.find((s) => S.marks[s] !== 'pick');
-        if (sq) { S.marks[sq] = 'miss'; renderMarks(); stepNote(P('One of them is marked in orange. Click it to mark it, then press Check.'), 'hint', 'Here’s one'); }
-        return;
+        if (sq) { S.marks[sq] = 'miss'; renderMarks(); stepNote(P('One of them is marked in orange. Click it to mark it, then press Check.'), 'hint', 'Here’s one'); return true; }
+        return false;
       }
       if (S.phase === 'save') {
         const g = load(S.g.fen());
         const m = g.moves({ verbose: true }).find((x) => (st.ok || []).indexOf(uciOf(x)) >= 0) || g.moves({ verbose: true }).find((x) => LG.saveCheck(S.g.fen(), uciOf(x), st.minVal).ok);
-        if (m) { arrowFor(uciOf(m)); stepNote(P('The arrow shows one way to save it.'), 'hint', 'Here’s a move'); }
+        if (m) { arrowFor(uciOf(m)); stepNote(P('The arrow shows one way to save it.'), 'hint', 'Here’s a move'); return true; }
       }
+      return false;
     }
   };
 
@@ -1668,7 +1746,8 @@
     },
     showAnswer() {
       const p = LG.knightDist(S.extra.at, S.step.to).path;
-      if (p.length > 1) { arrowFor(p[0] + p[1], ARROW.next); stepNote(P('The arrow shows a good first jump.'), 'hint', 'Here’s a jump'); }
+      if (p.length > 1) { arrowFor(p[0] + p[1], ARROW.next); stepNote(P('The arrow shows a good first jump.'), 'hint', 'Here’s a jump'); return true; }
+      return false;
     }
   };
 
@@ -1815,7 +1894,8 @@
     showAnswer() {
       const st = S.step;
       const m = new Chess(S.g.fen()).move(st.moves[S.ply][0]);
-      if (m) { arrowFor(m.from + m.to); stepNote(P('The arrow shows the move: ' + esc(m.san) + '.'), 'hint', 'Here’s the move'); }
+      if (m && S.waiting) { arrowFor(m.from + m.to); stepNote(P('The arrow shows the move: ' + esc(m.san) + '.'), 'hint', 'Here’s the move'); return true; }
+      return false;
     }
   };
 
@@ -1827,7 +1907,17 @@
     const firstTime = !rec.done;
     ST.lessons[L.id] = { done: true, stars: Math.max(rec.stars || 0, stars), last: stars, runs: (rec.runs || 0) + 1, at: Date.now() };
     save();
-    try { if (PU.progress && PU.progress.recordLesson) PU.progress.recordLesson({ id: L.id, stars, firstTime }); } catch (e) {}
+    // a replay only counts (daily goal) when it earns more stars than before
+    const improved = firstTime || stars > (rec.stars || 0);
+    try {
+      if (PU.progress && PU.progress.recordLesson) {
+        const ev = PU.progress.recordLesson({ id: L.id, stars: improved ? stars : 0, firstTime }) || [];
+        const pick = (t) => ev.find((e) => e && e.type === t);
+        const lv = pick('level'), goal = pick('goal'), stk = ev.find((e) => e && e.type === 'streak' && (e.n === 7 || e.n === 30));
+        const text = lv ? 'Level ' + lv.level + '!' : stk ? stk.n + '-day streak!' : goal ? 'Daily goal reached' : '';
+        if (text && PU.progress.toast) PU.progress.toast(text);
+      }
+    } catch (e) {}
     S.step = null; S.waiting = false;
     sfx('solved');
     $('lrnSteps').innerHTML = S.steps.map(() => '<i class="done"></i>').join('');
@@ -1870,6 +1960,14 @@
   $('lrnRetry').addEventListener('click', () => { if (S.step || S.steps.length) retry(); });
   $('lrnCheck').addEventListener('click', () => { const T = S.step && TYPES[S.step.type]; if (T && T.check) T.check(); });
   $('lrnNext').addEventListener('click', next);
+  // h = hint, Enter = next step (same keys as Puzzles), only while the Learn tab is showing
+  document.addEventListener('keydown', (e) => {
+    if (document.body.dataset.view !== 'learn' || view.hidden) return;
+    if (e.target.closest && e.target.closest('input,textarea,select,button,a')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.key === 'h' || e.key === 'H') && !$('lrnHint').hidden) { e.preventDefault(); hint(); }
+    else if (e.key === 'Enter' && !$('lrnNext').hidden) { e.preventDefault(); next(); }
+  });
   document.addEventListener('pu:view', (e) => {
     if (e.detail === 'learn') { if (!S.L) renderHome(); return; }
     // leaving: the lesson stays where it was (engine replies are short and finish in the background);
