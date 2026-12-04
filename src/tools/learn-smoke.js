@@ -117,6 +117,14 @@ const test = `
     const kd = (key) => bd.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
     kd('ArrowUp'); const cur = T.S.kcur; kd(' ');
     out.keys = { hint: T.S.hintN === hn + 1, cursor: cur, marked: !!(T.S.marks[cur]) || !T.S.g.get(cur) };
+    // hints through to the answer arrow: text hints cost 1 each, the arrow costs 1 more; a hint with nothing to show is free
+    await PU.learn.open('mate-backrank');
+    T.startStep(0);
+    const nt = (T.TYPES['mate-in'].hints ? T.TYPES['mate-in'].hints(T.S.step) : []).length;
+    for (let i = 0; i <= nt; i++) await T.hint();
+    const pen1 = T.S.stepPen, arrows = T.board.arrows.length;
+    T.S.waiting = false; await T.hint(); // not your turn: nothing shown, no cost
+    out.hints = { texts: nt, pen: pen1, arrows, free: T.S.stepPen === pen1 };
     // the engine opponent: in "Catch it!" White (the engine) moves first
     await PU.learn.open('end-square');
     T.startStep(3);
@@ -142,7 +150,7 @@ console.log('errors:', r.errors.length ? '\n  ' + r.errors.join('\n  ') : 'none'
 console.log('line (Legal\'s trap):', JSON.stringify(r.line));
 console.log('punish (Scholar ...Nf6??):', JSON.stringify(r.punish));
 console.log('puzzle (mate in 2):', JSON.stringify(r.puzzle));
-console.log('saved state lessons:', Object.keys(r.state.lessons).length, '| engine drill:', JSON.stringify(r.engine), '| puzzles stub:', JSON.stringify(r.stub), 'practice ->', JSON.stringify(r.practiced), '| keys:', JSON.stringify(r.keys));
-const played = r.line && r.line.done && r.line.mate && r.punish && r.punish.sawMate && r.punish.waiting && r.punish.restoredPlies === 5 && r.puzzle && r.puzzle.done && r.engine && r.engine.moved && r.stub && r.stub.usedStub && r.stub.backRank && r.keys && r.keys.hint && r.keys.cursor && r.keys.marked;
+console.log('saved state lessons:', Object.keys(r.state.lessons).length, '| engine drill:', JSON.stringify(r.engine), '| puzzles stub:', JSON.stringify(r.stub), 'practice ->', JSON.stringify(r.practiced), '| keys:', JSON.stringify(r.keys), '| hints:', JSON.stringify(r.hints));
+const played = r.line && r.line.done && r.line.mate && r.punish && r.punish.sawMate && r.punish.waiting && r.punish.restoredPlies === 5 && r.puzzle && r.puzzle.done && r.engine && r.engine.moved && r.stub && r.stub.usedStub && r.stub.backRank && r.keys && r.keys.hint && r.keys.cursor && r.keys.marked && r.hints && r.hints.pen === r.hints.texts + 1 && r.hints.arrows > 0 && r.hints.free;
 console.log(played ? 'PLAYED FLOWS OK' : 'PLAYED FLOWS FAILED');
 process.exitCode = r.errors.length || r.lessons.some((l) => !l.done || !l.steps) || !played ? 1 : 0;

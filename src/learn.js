@@ -697,16 +697,19 @@
     }
 
     // choose n puzzles that carry every theme in `themes` from a query result (which may match any theme)
+    // cheap theme filter first, then replay-check only as many as needed (a query can return hundreds)
     function pickPuzzles(list, themes, n, shuffleFn) {
+      const th = (p) => (Array.isArray(p.themes) ? p.themes : String(p.themes || '').trim().split(/\s+/));
+      const all = (Array.isArray(list) ? list : []).filter((p) => p && p.fen && themes.every((t) => th(p).indexOf(t) >= 0));
+      const mid = all.filter((p) => th(p).indexOf('endgame') < 0);
+      const pool = (mid.length >= n ? mid : all).slice();
       const seen = new Set(), out = [];
-      (Array.isArray(list) ? list : []).forEach((p) => {
+      for (const p of shuffleFn ? shuffleFn(pool) : pool) {
+        if (out.length >= n) break;
         const q = normPuzzle(p);
-        if (!q || seen.has(q.fen) || !themes.every((t) => q.themes.indexOf(t) >= 0)) return;
-        seen.add(q.fen); out.push(q);
-      });
-      const mid = out.filter((p) => p.themes.indexOf('endgame') < 0);
-      const pool = mid.length >= n ? mid : out;
-      return (shuffleFn ? shuffleFn(pool) : pool).slice(0, n);
+        if (q && !seen.has(q.fen)) { seen.add(q.fen); out.push(q); }
+      }
+      return out;
     }
 
     function knightDist(from, to) {
@@ -911,9 +914,13 @@
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (d) {
       e.preventDefault();
-      const [c, r] = board.cr(S.kcur || 'e4');
-      const nc = Math.max(0, Math.min(7, c + d[0])), nr = Math.max(0, Math.min(7, r + d[1]));
-      S.kcur = LG.SQS.find((s) => { const x = board.cr(s); return x[0] === nc && x[1] === nr; }) || S.kcur;
+      // the first arrow press just shows the cursor (on e4); mouse focus never shows it
+      if (!S.kcur) S.kcur = 'e4';
+      else {
+        const [c, r] = board.cr(S.kcur);
+        const nc = Math.max(0, Math.min(7, c + d[0])), nr = Math.max(0, Math.min(7, r + d[1]));
+        S.kcur = LG.SQS.find((s) => { const x = board.cr(s); return x[0] === nc && x[1] === nr; }) || S.kcur;
+      }
       boardEl.setAttribute('aria-label', 'Lesson board, square ' + S.kcur);
       renderMarks();
     } else if ((e.key === ' ' || e.key === 'Enter') && S.kcur) {
@@ -921,7 +928,6 @@
       T.square(S.kcur);
     }
   });
-  boardEl.addEventListener('focus', () => { if (pickStep()) { S.kcur = S.kcur || 'e4'; renderMarks(); } });
   boardEl.addEventListener('blur', () => { if (S.kcur) { S.kcur = null; renderMarks(); } });
 
   // ---------- lesson state ----------
@@ -1114,8 +1120,10 @@
       return { type: 'find-squares', fen: t.fen, before, setupMove: u, answer: [vic.sq], info: [vic], followUp: 'save', ok: ok || [], minVal: VAL[vic.piece], orientation: other(load(before).turn()), title: 'What’s the threat?', text: spec.text };
     };
     // live from puzzles: the solver's first move attacks something of the side that just moved
-    shuffle(await puzzlePositions(60)).forEach((p) => {
-      if (steps.length >= Math.ceil(n / 2) || p.moves.length < 2) return;
+    // (time-boxed so opening the lesson stays snappy; the verified bank fills whatever is left)
+    const t0 = Date.now();
+    shuffle(await puzzlePositions(40)).forEach((p) => {
+      if (steps.length >= Math.ceil(n / 2) || p.moves.length < 2 || Date.now() - t0 > 150) return;
       const m1 = p.moves[1], g = load(p.fen), mv = g.move(toMove(m1));
       if (!mv || mv.captured || g.in_check()) return;
       const s = make(p.fen, m1);
@@ -1963,10 +1971,11 @@ const tok = S.token;
   // h = hint, Enter = next step (same keys as Puzzles), only while the Learn tab is showing
   document.addEventListener('keydown', (e) => {
     if (document.body.dataset.view !== 'learn' || view.hidden) return;
-    if (e.target.closest && e.target.closest('input,textarea,select,button,a')) return;
+    if (e.target.closest && e.target.closest('input,textarea,select')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if ((e.key === 'h' || e.key === 'H') && !$('lrnHint').hidden) { e.preventDefault(); hint(); }
-    else if (e.key === 'Enter' && !$('lrnNext').hidden) { e.preventDefault(); next(); }
+    // Enter on a focused button or link already activates it
+    else if (e.key === 'Enter' && !$('lrnNext').hidden && !(e.target.closest && e.target.closest('button,a'))) { e.preventDefault(); next(); }
   });
   document.addEventListener('pu:view', (e) => {
     if (e.detail === 'learn') { if (!S.L) renderHome(); return; }
