@@ -216,12 +216,21 @@
 
   <main class="app" id="view-play" data-view="play" hidden>
     <section class="board-col" aria-label="Game board">
-      <div class="player-bar" id="pTop"></div>
+      <div class="player-bar" id="pTop"><div class="pb"></div><div class="bot-chat" hidden aria-live="polite"><span></span></div></div>
       <div class="board-row">
         <div class="evalbar" id="pEval" hidden><div class="fill"></div><span class="evaltxt" id="pEvalTxt"></span></div>
         <div class="board-frame"><div class="board" id="pBoard" role="grid" aria-label="Chess board"></div></div>
+        <div class="wheels-warn" id="pWarn" role="alertdialog" aria-labelledby="pWarnTitle" aria-describedby="pWarnText" hidden>
+          <div class="ww-head"><span class="ww-ico" aria-hidden="true">!</span><b id="pWarnTitle">Careful!</b></div>
+          <p id="pWarnText"></p>
+          <div class="ww-btns">
+            <button class="btn sm ww-back" id="pWarnBack" type="button">Take it back</button>
+            <button class="btn sm" id="pWarnGo" type="button">Play it anyway</button>
+          </div>
+          <small id="pWarnNote"></small>
+        </div>
       </div>
-      <div class="player-bar" id="pBottom"></div>
+      <div class="player-bar" id="pBottom"><div class="pb"></div><div class="bot-chat" hidden aria-live="polite"><span></span></div></div>
     </section>
 
     <aside class="panel">
@@ -245,19 +254,29 @@
           <div class="coach-pick" id="coachPick"></div>
           <p class="coach-bio" id="coachBio"></p>
           <div class="voice-box" id="voiceRow">
-            <label class="tog"><input type="checkbox" id="optVoice"><span>Coach speaks out loud<small>Your coach reads their comments to you. Voices marked ★ sound the most natural.</small></span></label>
-            <div class="voice-pick"><label for="voiceSel">Voice</label><select id="voiceSel"></select><button class="btn sm" type="button" id="voiceTest">Test</button></div>
+            <label class="tog"><input type="checkbox" id="optVoice"><span>Coach speaks out loud<small>Short spoken reactions. The full explanation always stays on screen.</small></span></label>
+            <div class="voice-pick"><label for="voiceSel">Voice</label><select id="voiceSel"></select><button class="btn sm" type="button" id="voiceTest">Preview</button></div>
+            <p class="voice-note" id="voiceState" hidden></p>
           </div>
           <p class="coach-bio" id="voiceNote" hidden>This browser can’t speak out loud. Try Microsoft Edge or Chrome.</p>
         </div>
         <div class="card">
-          <div class="label">Help during the game</div>
+          <div class="assist-head"><span class="label">Assists</span><span class="ua-badge" id="setupUA" hidden>Unassisted</span></div>
           <div class="toggles">
             <label class="tog"><input type="checkbox" id="optHints"><span>Hints<small>One tap shows the best move as an arrow, and why it works.</small></span></label>
-            <label class="tog"><input type="checkbox" id="optFeedback"><span>Coach comments as I play<small>Every move is rated Best, Good, Mistake, Blunder and so on, with the reason. The coach also tells you when your opponent slips up.</small></span></label>
-            <label class="tog"><input type="checkbox" id="optCoach"><span>Always show the best move<small>An arrow and an explanation on every turn. Great for learning, too easy for a real test.</small></span></label>
             <label class="tog"><input type="checkbox" id="optTakebacks"><span>Takebacks<small>Undo your last move.</small></span></label>
             <label class="tog"><input type="checkbox" id="optEval"><span>Evaluation bar<small>Shows who is better, measured in pawns.</small></span></label>
+            <label class="tog"><input type="checkbox" id="optThreats"><span>Threat arrows<small>Red arrows show what your opponent can take or checkmate when it’s your move.</small></span></label>
+            <label class="tog"><input type="checkbox" id="optFeedback"><span>Live move labels and coach comments<small>Every move is rated Best, Good, Mistake, Blunder and so on, with the reason. The coach also tells you when your opponent slips up.</small></span></label>
+            <label class="tog"><input type="checkbox" id="optCoach"><span>Always show the best move<small>An arrow and an explanation on every turn. Great for learning, too easy for a real test.</small></span></label>
+          </div>
+          <div class="wheels-row">
+            <div class="wheels-txt"><b>Training wheels</b><small>Stops you before a move that hangs a piece, ignores a threat or allows mate in one.</small></div>
+            <div class="seg seg-sm" id="wheelsSeg">
+              <button type="button" data-wheels="full" aria-pressed="false">Always</button>
+              <button type="button" data-wheels="once" aria-pressed="false">Once a game</button>
+              <button type="button" data-wheels="off" aria-pressed="false">Off</button>
+            </div>
           </div>
         </div>
         <div class="actions">
@@ -272,13 +291,25 @@
 
       <!-- playing -->
       <div id="pGame" class="panel" hidden>
-        <div class="card bot-say">
+        <div class="card bot-card" id="botCard">
           <span class="bot-av" id="sayAv"></span>
-          <div class="bubble" id="sayText"></div>
+          <div class="bot-card-txt">
+            <div class="bot-card-name" id="botCardName"></div>
+            <p class="bot-card-bio" id="sayText"></p>
+          </div>
+        </div>
+        <div class="card drill-card" id="pDrill" hidden>
+          <div class="label">Drill</div>
+          <b id="pDrillTitle"></b>
+          <p id="pDrillGoal"></p>
         </div>
         <div class="card over-card" id="overCard" hidden>
-          <h2 id="overTitle">You won!</h2>
-          <p id="overReason">by checkmate</p>
+          <div class="over-top">
+            <span class="over-res" id="overIco"></span>
+            <div><h2 id="overTitle">You won!</h2><p id="overReason">by checkmate</p></div>
+          </div>
+          <div class="over-acc" id="overAcc"></div>
+          <div class="over-suggest" id="overSuggest" hidden></div>
           <div class="actions">
             <button class="btn primary" id="reviewBtn" type="button">Game Review</button>
             <button class="btn" id="rematchBtn" type="button">Rematch</button>
@@ -288,7 +319,7 @@
         <div class="card feedback coach-card" id="pCoach" role="status" aria-live="polite">
           <span class="coach-av" id="pCoachAv"></span>
           <div class="coach-bubble">
-            <div class="fb-head"><span class="ico" id="pCoachIco"></span><span id="pCoachTitle"></span></div>
+            <div class="fb-head"><span class="ico" id="pCoachIco"></span><span class="fb-title" id="pCoachTitle"></span><button class="voice-btn" id="pCoachVoice" type="button" hidden></button></div>
             <p class="coach-say" id="pCoachSay" hidden></p>
             <div class="fb-body" id="pCoachBody"></div>
           </div>
@@ -301,6 +332,10 @@
           <button class="btn" id="resignBtn" type="button"></button>
         </div>
         <div class="confirm-row card" id="resignConfirm" hidden>Resign this game? <button class="btn sm" id="resignYes" type="button">Resign</button><button class="btn sm" id="resignNo" type="button">Keep playing</button></div>
+        <div class="card assist-card">
+          <div class="assist-head"><span class="label">Assists</span><span class="ua-badge" id="gameUA" hidden>Unassisted</span></div>
+          <div class="assist-chips" id="pAssist"></div>
+        </div>
         <div class="card">
           <div class="moves-head"><span class="label">Moves</span><span class="op-name" id="pOpening"></span></div>
           <div class="moves" id="pMoves"></div>
@@ -317,7 +352,7 @@
         <div class="card feedback coach-card" id="rvCoach" role="status" aria-live="polite" hidden>
           <span class="coach-av" id="rvCoachAv"></span>
           <div class="coach-bubble">
-            <div class="fb-head"><span class="ico" id="rvCoachIco"></span><span id="rvCoachTitle"></span></div>
+            <div class="fb-head"><span class="ico" id="rvCoachIco"></span><span class="fb-title" id="rvCoachTitle"></span><button class="voice-btn" id="rvCoachVoice" type="button" hidden></button></div>
             <p class="coach-say" id="rvCoachSay" hidden></p>
             <div class="fb-body" id="rvCoachBody"></div>
           </div>
