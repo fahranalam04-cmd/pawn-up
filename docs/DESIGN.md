@@ -114,5 +114,11 @@ Lesson completion calls `PU.progress.recordLesson`. State lives in localStorage 
 5. **Plausible blunders for low bots** instead of random moves: candidates are the top MultiPV moves plus shallow "natural" moves (captures, checks, development). Errors look like real hanging pieces.
 6. **Adaptive suggestions**: after 2 wins, offer the next bot up; after 3 losses, offer one about 150 lower.
 7. **`PU.playFrom`** for Learn drills.
+8. **Natural coach voice** (the user asked for this: "not some ugly AI voice"):
+   - Primary voice: the artifact `tts` capability, `await claude.use("tts")`, with the voices buttery/airy/glassy/rounded. Each coach gets its own voice and rate.
+   - It needs `capabilities: {tts: {}}` at publish. It only works after a user gesture, speaks up to 2,000 characters per call, and `speak()` replaces any line still playing. Always catch rejections. If the result is `null` or `not_granted`, use the fallback.
+   - Fallback: `speechSynthesis`, ranking voices so that Natural/Neural/Online (Edge) come first, then Google, then the rest. Never use the default robotic voice when a better one exists.
+   - Speak short lines only: the coach's reaction plus a one-sentence reason, not the whole explanation. The text always stays on screen.
+   - Include a voice picker with a preview button.
 
 Maia (a human-like neural-net bot) is a possible follow-up: about 2.3 MB, GPL-3, and a one-day spike. It is not in this pass.
