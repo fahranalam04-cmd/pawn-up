@@ -1,0 +1,348 @@
+<title>Pawn Up Sound Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: a sticky picks bar over two grids of numbered sound cards (piece sounds, then blunder sounds). */
+:root {
+  --bg: #f3f4ec; --card: #ffffff; --ink: #1d2419; --muted: #5d6957; --line: #dcdfd0;
+  --accent: #739552; --accent-ink: #ffffff; --light-sq: #ebecd0; --star: #e0a21b;
+  --font-ui: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #171b15; --card: #20261d; --ink: #e9ecdf; --muted: #a0ab97; --line: #333b2e;
+  --accent: #8fb366; --accent-ink: #11160e; --light-sq: #3a4632; --star: #f2b630; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #171b15; --card: #20261d; --ink: #e9ecdf; --muted: #a0ab97; --line: #333b2e;
+  --accent: #8fb366; --accent-ink: #11160e; --light-sq: #3a4632; --star: #f2b630; color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 15px; line-height: 1.5; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 28px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 28px; }
+header h1 { font-size: clamp(26px, 4vw, 36px); font-weight: 800; letter-spacing: -0.02em; margin: 0 0 6px; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 62ch; }
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.picks { flex: 1 1 260px; min-width: 0; font-size: 14px; }
+.picks b { font-family: var(--font-num); }
+.picks .none { color: var(--muted); }
+.vol { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.vol input { width: 120px; accent-color: var(--accent); }
+.btn { font: 600 14px var(--font-ui); border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; padding: 8px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: var(--accent); }
+.btn:focus-visible, .star:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+section h2 { font-size: 19px; margin: 0 0 4px; }
+section > p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+.group { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; margin: 18px 0 10px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 10px; align-content: start; }
+.card.fav { border-color: var(--star); box-shadow: 0 0 0 1px var(--star) inset; }
+.card.playing { border-color: var(--accent); }
+.top { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; }
+.num { font-family: var(--font-num); font-weight: 700; font-size: 15px; min-width: 38px; height: 30px; display: grid; place-items: center; border-radius: 6px; background: var(--light-sq); color: var(--ink); padding: 0 6px; }
+.name { font-weight: 600; line-height: 1.25; }
+.desc { color: var(--muted); font-size: 13px; line-height: 1.35; }
+.star { border: 0; background: none; cursor: pointer; padding: 2px; color: var(--line); font-size: 22px; line-height: 1; }
+.card.fav .star { color: var(--star); }
+.row { display: flex; flex-wrap: wrap; gap: 6px; }
+.row .btn { padding: 6px 10px; font-size: 13px; }
+.note { font-size: 13px; color: var(--muted); }
+.copied { color: var(--accent); font-weight: 600; font-size: 13px; }
+.chosen { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--light-sq); font-size: 14px; }
+#sections { display: grid; gap: 28px; }
+@media (prefers-reduced-motion: no-preference) { .card { transition: border-color .15s; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Pawn Up Sound Lab</h1>
+    <p>Press the buttons to hear each sound. Tap the star on your favourite in each section, then copy your picks and send them to me (for example “B4, G3, W2, C1”). I’ll put them into Pawn Up.</p>
+  </header>
+
+  <div class="bar">
+    <div class="picks" id="picks"><span class="none">No favourites yet. Tap a star to pick one.</span></div>
+    <label class="vol" for="vol">Volume <input type="range" id="vol" min="0" max="1.5" step="0.05" value="1"></label>
+    <button class="btn primary" type="button" id="copy">Copy my picks</button>
+    <span class="copied" id="copied" hidden>Copied</span>
+  </div>
+
+  <p class="chosen">Your piece sound: <b>13 · Light pieces A</b>, now in Pawn Up. Pick one sound from each section below. Every section has a “none” or “current” option to compare against.</p>
+
+  <div id="sections"></div>
+
+  <section>
+    <h2>Piece sounds</h2>
+    <p>Already chosen: 13. They’re still here if you want to compare.</p>
+    <div class="group">Recordings of real chess pieces</div>
+    <div class="grid" id="gridReal"></div>
+    <div class="group">Made in the browser</div>
+    <div class="grid" id="gridSynth"></div>
+  </section>
+
+  <p class="note">Recordings: “Chess_foley” by Amatsuuu, “Chess Pieces Move (Close)” by JJTaynos, “Chess Pieces” by MattyCauldron and “chess_move_on_alabaster” by mh2o on Freesound, and Kenney’s Impact Sounds. All are CC0 (public domain).</p>
+</div>
+
+<script>
+const CLIPS = /*CLIPS*/{};
+let ctx = null, master = null, noiseBuf = null;
+const bufs = {};
+function ac() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    master = ctx.createGain(); master.gain.value = +document.getElementById('vol').value; master.connect(ctx.destination);
+    const n = Math.floor(ctx.sampleRate * 0.5); noiseBuf = ctx.createBuffer(1, n, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    for (const k in CLIPS) {
+      const bin = atob(CLIPS[k]), arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const p = ctx.decodeAudioData(arr.buffer, (b) => { bufs[k] = b; }, () => {}); if (p && p.catch) p.catch(() => {});
+    }
+  }
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+const T = (at) => ctx.currentTime + 0.01 + (at || 0);
+// ---- building blocks ----
+function tone(f, dur, type, vol, at, f2) {
+  const t = T(at), o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type || 'sine'; o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur * 0.8);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.03);
+}
+function softTone(f, dur, type, vol, at, f2, lp) {
+  const t = T(at), o = ctx.createOscillator(), g = ctx.createGain(), fl = ctx.createBiquadFilter();
+  fl.type = 'lowpass'; fl.frequency.value = lp || 2000;
+  o.type = type || 'sine'; o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur * 0.85);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(fl); fl.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.03);
+}
+function noise(at, f, q, dur, vol, type) {
+  const t = T(at), s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = noiseBuf; fl.type = type || 'bandpass'; fl.frequency.value = f; fl.Q.value = q || 1;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.001); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(fl); fl.connect(g); g.connect(master); s.start(t, Math.random() * 0.3); s.stop(t + dur + 0.02);
+}
+// a struck object: a few decaying partials plus a short noise click
+function modal(at, modes, click, vol) {
+  modes.forEach(([f, d, a]) => {
+    const t = T(at), o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a * vol, t + 0.0015); g.gain.exponentialRampToValueAtTime(0.0001, t + d * 4);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + d * 4 + 0.02);
+  });
+  if (click) noise(at, click[0], 1, click[1], click[2] * vol, click[3]);
+}
+function knock(at, o) { // the first update's knock: band-passed noise plus a falling sine
+  noise(at, o.f, o.q || 1.4, o.d, o.v);
+  tone(o.b, 0.085, 'sine', o.v * 0.8, at, o.b * 0.55);
+}
+function clip(k, at, vol, rate) {
+  const b = bufs[k]; if (!b) return;
+  const s = ctx.createBufferSource(), g = ctx.createGain();
+  s.buffer = b; s.playbackRate.value = rate || 1; g.gain.value = vol == null ? 1 : vol;
+  s.connect(g); g.connect(master); s.start(T(at));
+}
+const hit = (modes, click, vol) => (at, v) => modal(at, modes, click, (vol || 1) * (v || 1));
+const scale = (modes, k) => modes.map(([f, d, a]) => [f * k, d, a]);
+
+// ---- piece sound sets: m = move, c = capture ----
+const realSet = (n, name, desc, m, c, opp) => ({ n, name, desc, m: (at, v) => clip(m, at, 0.9 * (v || 1)), o: (at) => clip(opp || m, at, 0.85, opp ? 1 : 0.97), c: (at) => clip(c, at, 1) });
+const REAL = [
+  realSet('1', 'Real pieces A', 'Warm wooden tok, firm capture. (The set you heard in version 18.)', 'fo11693', 'fo20541', 'fo12422'),
+  realSet('2', 'Real pieces B', 'Short and dry, crisp capture.', 'fo13527', 'fo17135'),
+  realSet('3', 'Real pieces C', 'Rounder move, bright clack on captures.', 'fo09031', 'fo22591'),
+  realSet('4', 'Real pieces D', 'Low and soft, heavy capture.', 'fo02317', 'fo00752'),
+  realSet('5', 'Real pieces E', 'Tight little click.', 'fo12422', 'fo19540'),
+  realSet('6', 'Real pieces F', 'Medium wood, ringing capture.', 'fo15052', 'fo16099'),
+  realSet('7', 'Real pieces G', 'Very short tap.', 'fo21713', 'fo24871'),
+  realSet('8', 'Real pieces H', 'Fuller body.', 'fo25734', 'fo10959'),
+  realSet('9', 'Bright pieces A', 'Lighter, clicky board. A different recording.', 'ty24415', 'ty38447'),
+  realSet('10', 'Bright pieces B', 'Sharp tick, snappy capture.', 'ty30136', 'ty40955'),
+  realSet('11', 'Bright pieces C', 'Woody knock with a bright capture.', 'ty35687', 'ty43912'),
+  realSet('12', 'Bright pieces D', 'Thin, light click.', 'ty27045', 'ty38447'),
+  realSet('13', 'Light pieces A', 'Small pieces, quiet board.', 'mc26288', 'mc38147'),
+  realSet('14', 'Light pieces B', 'Soft and close.', 'mc35224', 'mc11809'),
+  { n: '15', name: 'Stone board', desc: 'A piece set down on stone: hard, short.', m: (at, v) => clip('al', at, 0.9 * (v || 1)), o: (at) => clip('al', at, 0.8, 0.94), c: (at) => { clip('al', at, 1, 1.08); clip('al', at + 0.035, 0.7, 0.9); } },
+  { n: '16', name: 'Wooden knock', desc: 'Kenney recordings: light knock, heavy capture.', m: (at, v) => clip('kl', at, 0.9 * (v || 1)), o: (at) => clip('kl', at, 0.85, 0.94), c: (at) => clip('kh', at, 1) }
+];
+const synth = (n, name, desc, modes, click, vol) => {
+  const h = hit(modes, click, vol), hc = hit(scale(modes, 1.18), click && [click[0] * 1.3, click[1], click[2] * 1.3, click[3]], vol);
+  return { n, name, desc, m: (at, v) => h(at, v), o: (at) => hit(scale(modes, 0.92), click, vol)(at, 0.9), c: (at) => { hc(at, 1.15); h(at + 0.045, 0.7); } };
+};
+const SYNTH = [
+  { n: '17', name: 'Original Pawn Up', desc: 'The tones from the very first version. Your current default.', m: (at) => tone(220, 0.08, 'triangle', 0.16, at), o: (at) => tone(220, 0.08, 'triangle', 0.16, at), c: (at) => { tone(160, 0.1, 'square', 0.07, at); tone(120, 0.12, 'triangle', 0.12, at + 0.02); } },
+  { n: '18', name: 'First update knock', desc: 'The made-up wooden knock from version 11.', m: (at) => knock(at, { f: 1500, q: 1.3, v: 0.9, d: 0.045, b: 210 }), o: (at) => knock(at, { f: 1250, q: 1.3, v: 0.85, d: 0.05, b: 180 }), c: (at) => { knock(at, { f: 2300, q: 1.1, v: 0.95, d: 0.04, b: 260 }); knock(at + 0.045, { f: 1200, q: 1.4, v: 0.7, d: 0.05, b: 170 }); } },
+  synth('19', 'Warm tok', 'Mid wood with a soft click.', [[420, 0.012, 0.5], [1080, 0.007, 0.25], [2150, 0.004, 0.12]], [2600, 0.008, 0.35], 0.9),
+  synth('20', 'Crisp click', 'Higher and snappier.', [[950, 0.006, 0.45], [2300, 0.004, 0.25], [4100, 0.002, 0.12]], [5000, 0.005, 0.5], 0.9),
+  synth('21', 'Hollow block', 'Like a wood block: a short ring.', [[560, 0.022, 0.45], [1420, 0.012, 0.18]], [1800, 0.01, 0.25], 0.9),
+  synth('22', 'Felt thud', 'Deep and muffled, like felt-bottomed pieces.', [[180, 0.014, 0.6], [420, 0.008, 0.25]], [700, 0.02, 0.5, 'lowpass'], 1),
+  synth('23', 'Plastic snap', 'Light plastic pieces.', [[1700, 0.004, 0.4], [3500, 0.002, 0.2]], [6000, 0.004, 0.6], 0.8),
+  synth('24', 'Deep board', 'Heavy pieces on a thick board.', [[140, 0.018, 0.6], [310, 0.012, 0.35], [800, 0.005, 0.15]], [1200, 0.012, 0.45], 1),
+  { n: '25', name: 'Pop', desc: 'A soft, rounded pop.', m: (at) => softTone(700, 0.07, 'sine', 0.28, at, 180, 3000), o: (at) => softTone(620, 0.07, 'sine', 0.25, at, 160, 3000), c: (at) => { softTone(900, 0.06, 'sine', 0.3, at, 220, 3000); softTone(500, 0.08, 'sine', 0.22, at + 0.05, 140, 3000); } },
+  synth('26', 'Marble', 'Glassy, bright tap.', [[2600, 0.012, 0.3], [5200, 0.007, 0.12], [1200, 0.005, 0.15]], [7000, 0.003, 0.3], 0.8)
+];
+// ---- blunder sounds ----
+const BAD = [
+  { n: 'B1', name: 'Soft low notes', desc: 'Two quiet falling notes. What plays now.', p: () => { tone(330, 0.16, 'sine', 0.06); tone(262, 0.24, 'sine', 0.05, 0.09); } },
+  { n: 'B2', name: 'Old buzzer', desc: 'The original harsh buzz, for comparison.', p: () => { tone(200, 0.16, 'sawtooth', 0.05); tone(150, 0.22, 'sawtooth', 0.05, 0.12); } },
+  { n: 'B3', name: 'Marimba drop', desc: 'Two wooden mallet notes going down.', p: () => { modal(0, [[523, 0.07, 0.25], [2092, 0.015, 0.06]], null, 1); modal(0.13, [[415, 0.09, 0.25], [1660, 0.015, 0.06]], null, 1); } },
+  { n: 'B4', name: 'Low bonk', desc: 'One short, low “bonk”.', p: () => softTone(170, 0.22, 'sine', 0.3, 0, 85, 1200) },
+  { n: 'B5', name: 'Womp womp', desc: 'Two soft sliding notes, a little cheeky.', p: () => { softTone(300, 0.22, 'triangle', 0.12, 0, 230, 1400); softTone(250, 0.32, 'triangle', 0.12, 0.24, 170, 1400); } },
+  { n: 'B6', name: 'Muted pluck', desc: 'A single low plucked note.', p: () => softTone(196, 0.34, 'triangle', 0.16, 0, null, 900) },
+  { n: 'B7', name: 'Wood clunk', desc: 'A dull wooden clunk.', p: () => modal(0, [[220, 0.03, 0.5], [560, 0.015, 0.2]], [900, 0.02, 0.3, 'lowpass'], 1) },
+  { n: 'B8', name: 'Glass tink', desc: 'Two small high notes going down.', p: () => { softTone(1318, 0.14, 'sine', 0.05); softTone(988, 0.2, 'sine', 0.05, 0.1); } },
+  { n: 'B9', name: 'Three steps down', desc: 'Three soft notes walking down.', p: () => { [392, 330, 262].forEach((f, i) => softTone(f, 0.18, 'sine', 0.07, i * 0.11)); } },
+  { n: 'B10', name: 'Sad chord', desc: 'A quick, soft minor chord.', p: () => { [220, 262, 330].forEach((f) => softTone(f, 0.4, 'triangle', 0.05, 0, null, 1200)); } },
+  { n: 'B11', name: 'Soft error blip', desc: 'Two muffled blips.', p: () => { softTone(220, 0.08, 'square', 0.05, 0, null, 700); softTone(220, 0.1, 'square', 0.05, 0.12, null, 700); } },
+  { n: 'B12', name: 'Vibraphone fall', desc: 'Two bell-like notes.', p: () => { modal(0, [[466, 0.12, 0.18], [1864, 0.03, 0.04]], null, 1); modal(0.16, [[330, 0.16, 0.18], [1320, 0.03, 0.04]], null, 1); } },
+  { n: 'B13', name: 'Thud and low note', desc: 'A heavy knock with a low hum.', p: () => { modal(0, [[140, 0.018, 0.6], [310, 0.012, 0.35]], [1000, 0.012, 0.4], 1); softTone(110, 0.35, 'sine', 0.12, 0.02, null, 600); } },
+  { n: 'B14', name: 'Kalimba down', desc: 'Two thumb-piano notes.', p: () => { modal(0, [[784, 0.06, 0.18], [2200, 0.012, 0.05]], null, 1); modal(0.12, [[587, 0.08, 0.18], [1650, 0.012, 0.05]], null, 1); } },
+  { n: 'B15', name: 'Uh-oh', desc: 'Two quick sung-style notes, gentle.', p: () => { softTone(440, 0.12, 'triangle', 0.09, 0, null, 1500); softTone(349, 0.22, 'triangle', 0.09, 0.14, null, 1500); } },
+  { n: 'B16', name: 'Real piece drop', desc: 'A heavier real wooden piece, slowed down.', p: () => clip('fo00752', 0, 1, 0.8) }
+];
+
+// ---- the other game sounds, built around the chosen Light pieces A clicks ----
+const L = (k, at, vol, rate) => clip(k, at, vol == null ? 0.9 : vol, rate);
+const LM = 'mc26288', LC = 'mc38147', LK = 'mc35224', L2 = 'mc11809', L3 = 'mc33727';
+const bell = (f, at, v) => modal(at || 0, [[f, 0.18, 0.2], [f * 2.76, 0.05, 0.06], [f * 5.4, 0.02, 0.03]], null, v || 1);
+const marimba = (f, at, v) => modal(at || 0, [[f, 0.07, 0.25], [f * 4, 0.015, 0.06]], null, v || 1);
+const kal = (f, at, v) => modal(at || 0, [[f, 0.06, 0.18], [f * 2.8, 0.012, 0.05]], null, v || 1);
+const vib = (f, at, v) => modal(at || 0, [[f, 0.12, 0.18], [f * 4, 0.03, 0.04]], null, v || 1);
+const glass = (f, at, v) => softTone(f, 0.16, 'sine', 0.05 * (v || 1), at || 0);
+const none = () => {};
+const GROUPS = [
+  { id: 'B', title: 'Blunder and wrong move', desc: 'Plays when you blunder or make a mistake in a game, or get a puzzle wrong. B1 is what plays now; B2 is the old buzzer.', items: BAD, after: true },
+  { id: 'G', title: 'Good move and correct puzzle step', desc: 'Plays after a great or brilliant move in a game, and after each correct move in a puzzle.', after: true, items: [
+    { n: 'G1', name: 'Current two notes', desc: 'Two quick rising notes. What plays now.', p: () => { tone(660, 0.12, 'sine', 0.1); tone(880, 0.18, 'sine', 0.1, 0.1); } },
+    { n: 'G2', name: 'Soft chime', desc: 'One small bell.', p: () => bell(1047, 0, 0.8) },
+    { n: 'G3', name: 'Marimba up', desc: 'Two wooden mallet notes going up.', p: () => { marimba(523); marimba(659, 0.1); } },
+    { n: 'G4', name: 'Kalimba up', desc: 'Two thumb-piano notes going up.', p: () => { kal(587); kal(784, 0.1); } },
+    { n: 'G5', name: 'Bright ding', desc: 'A single high, clear ding.', p: () => bell(1568, 0, 0.6) },
+    { n: 'G6', name: 'Pluck', desc: 'Two soft plucked notes.', p: () => { softTone(392, 0.2, 'triangle', 0.12, 0, null, 1500); softTone(494, 0.26, 'triangle', 0.12, 0.09, null, 1500); } },
+    { n: 'G7', name: 'Glass up', desc: 'Two small glassy notes.', p: () => { glass(988); glass(1318, 0.09); } },
+    { n: 'G8', name: 'Pop up', desc: 'A rounded rising pop.', p: () => softTone(420, 0.12, 'sine', 0.22, 0, 900, 3000) },
+    { n: 'G9', name: 'Vibraphone up', desc: 'Two warm bell notes.', p: () => { vib(330); vib(494, 0.12); } },
+    { n: 'G10', name: 'None', desc: 'No sound for good moves.', p: none }
+  ] },
+  { id: 'W', title: 'Puzzle solved and game won', desc: 'Plays when you finish a puzzle or win a game.', items: [
+    { n: 'W1', name: 'Current arpeggio', desc: 'Three rising notes. What plays now.', p: () => { tone(523, 0.14, 'sine', 0.1); tone(659, 0.14, 'sine', 0.1, 0.1); tone(784, 0.26, 'sine', 0.11, 0.2); } },
+    { n: 'W2', name: 'Marimba run', desc: 'Four wooden notes up to a high C.', p: () => [523, 659, 784, 1047].forEach((f, i) => marimba(f, i * 0.09)) },
+    { n: 'W3', name: 'Bell chord', desc: 'Three bells struck together.', p: () => [523, 659, 784].forEach((f) => bell(f, 0, 0.6)) },
+    { n: 'W4', name: 'Kalimba run', desc: 'Three bright thumb-piano notes.', p: () => [587, 740, 880].forEach((f, i) => kal(f, i * 0.09)) },
+    { n: 'W5', name: 'Warm chord', desc: 'A soft major chord.', p: () => [262, 330, 392, 523].forEach((f) => softTone(f, 0.6, 'triangle', 0.05, 0, null, 1600)) },
+    { n: 'W6', name: 'Sparkle', desc: 'Quick high glassy notes.', p: () => [1318, 1568, 2093].forEach((f, i) => glass(f, i * 0.06, 0.9)) },
+    { n: 'W7', name: 'Vibraphone run', desc: 'Four warm bell notes.', p: () => [392, 494, 587, 784].forEach((f, i) => vib(f, i * 0.1)) },
+    { n: 'W8', name: 'Little fanfare', desc: 'Three notes with the last one held.', p: () => { softTone(392, 0.14, 'triangle', 0.1, 0, null, 2000); softTone(523, 0.14, 'triangle', 0.1, 0.12, null, 2000); softTone(659, 0.5, 'triangle', 0.11, 0.24, null, 2000); } }
+  ] },
+  { id: 'C', title: 'Check', desc: 'Plays instead of the move sound when a move gives check.', game: true, items: [
+    { n: 'C1', name: 'Click and soft ding', desc: 'The piece click with a small high bell.', p: () => { L(LM); bell(1760, 0.02, 0.35); } },
+    { n: 'C2', name: 'Plain click', desc: 'A different light click with no tone. What plays now.', p: () => L(LK) },
+    { n: 'C3', name: 'Click and two tones', desc: 'The click with a short two-tone ping.', p: () => { L(LM); tone(988, 0.18, 'sine', 0.06, 0.02); tone(1480, 0.12, 'sine', 0.03, 0.02); } },
+    { n: 'C4', name: 'Click and low bell', desc: 'The click with a lower warning bell.', p: () => { L(LM); bell(660, 0.02, 0.45); } },
+    { n: 'C5', name: 'Heavy click', desc: 'The capture click, so checks sound firmer.', p: () => L(LC, 0, 0.9) },
+    { n: 'C6', name: 'Click and glass', desc: 'The click with a tiny glassy tink.', p: () => { L(LM); glass(2093, 0.03, 0.8); } },
+    { n: 'C7', name: 'Double tap', desc: 'Two quick clicks.', p: () => { L(LM); L(LK, 0.07, 0.7); } }
+  ] },
+  { id: 'K', title: 'Castling', desc: 'Plays when you or the bot castle: the king and rook both land.', game: true, items: [
+    { n: 'K1', name: 'Two clicks', desc: 'King then rook. What plays now.', p: () => { L(LM, 0, 0.85); L(L2, 0.12, 0.8); } },
+    { n: 'K2', name: 'Quick two clicks', desc: 'The same, closer together.', p: () => { L(LM, 0, 0.85); L(L2, 0.07, 0.8); } },
+    { n: 'K3', name: 'Slow two clicks', desc: 'The second click lower and later.', p: () => { L(LM, 0, 0.85); L(LM, 0.17, 0.75, 0.9); } },
+    { n: 'K4', name: 'One heavy click', desc: 'A single firmer click.', p: () => L(LC, 0, 0.75) },
+    { n: 'K5', name: 'Click, slide, click', desc: 'Two clicks with a soft slide between.', p: () => { L(LM, 0, 0.85); noise(0.04, 900, 0.7, 0.08, 0.05, 'lowpass'); L(L2, 0.14, 0.8); } }
+  ] },
+  { id: 'P', title: 'Promotion', desc: 'Plays when a pawn becomes a queen (or another piece).', game: true, items: [
+    { n: 'P1', name: 'Click and rising notes', desc: 'The click and two notes going up. What plays now.', p: () => { L(LM); marimba(784, 0.12, 0.8); marimba(1175, 0.2, 0.8); } },
+    { n: 'P2', name: 'Click and bell chord', desc: 'The click and three bells.', p: () => { L(LM); [784, 988, 1175].forEach((f) => bell(f, 0.1, 0.4)); } },
+    { n: 'P3', name: 'Click and kalimba', desc: 'The click and three thumb-piano notes.', p: () => { L(LM); [587, 740, 880].forEach((f, i) => kal(f, 0.1 + i * 0.07)); } },
+    { n: 'P4', name: 'Click and sparkle', desc: 'The click and quick glassy notes.', p: () => { L(LM); [1568, 2093, 2637].forEach((f, i) => glass(f, 0.08 + i * 0.05, 0.8)); } },
+    { n: 'P5', name: 'Plain click', desc: 'Just the move click.', p: () => L(LM) }
+  ] },
+  { id: 'S', title: 'Game start', desc: 'Plays when a new game begins.', items: [
+    { n: 'S1', name: 'None', desc: 'No sound. What happens now.', p: none },
+    { n: 'S2', name: 'Two soft notes', desc: 'A gentle rising pair.', p: () => { softTone(523, 0.18, 'sine', 0.08); softTone(784, 0.28, 'sine', 0.08, 0.1); } },
+    { n: 'S3', name: 'Setting up the pieces', desc: 'Three quick piece clicks.', p: () => { L(LM, 0, 0.7); L(L2, 0.09, 0.7); L(LK, 0.17, 0.7); } },
+    { n: 'S4', name: 'Marimba up', desc: 'Three wooden notes.', p: () => [392, 523, 659].forEach((f, i) => marimba(f, i * 0.08)) },
+    { n: 'S5', name: 'Single bell', desc: 'One clear bell.', p: () => bell(784, 0, 0.6) },
+    { n: 'S6', name: 'Kalimba', desc: 'Two thumb-piano notes.', p: () => { kal(523); kal(784, 0.1); } }
+  ] },
+  { id: 'E', title: 'Game over', desc: 'Plays when a game ends. Right now the app uses the win sound if you win, the blunder sound if you lose, and the good-move sound for a draw.', items: [
+    { n: 'E1', name: 'Keep it as it is', desc: 'Win, blunder or good-move sound depending on the result.', p: () => { tone(523, 0.14, 'sine', 0.1); tone(659, 0.14, 'sine', 0.1, 0.1); tone(784, 0.26, 'sine', 0.11, 0.2); } },
+    { n: 'E2', name: 'Low bell', desc: 'One soft low bell for every result.', p: () => bell(392, 0, 0.7) },
+    { n: 'E3', name: 'Marimba down', desc: 'Three wooden notes going down.', p: () => [659, 523, 392].forEach((f, i) => marimba(f, i * 0.11)) },
+    { n: 'E4', name: 'Gong', desc: 'A deep, long bell.', p: () => modal(0, [[196, 0.4, 0.22], [392, 0.25, 0.1], [523, 0.15, 0.05]], null, 1) },
+    { n: 'E5', name: 'Done', desc: 'Two notes, falling.', p: () => { softTone(659, 0.2, 'triangle', 0.09, 0, null, 1600); softTone(523, 0.4, 'triangle', 0.09, 0.18, null, 1600); } }
+  ] },
+  { id: 'X', title: 'Illegal move', desc: 'Plays when you try a move that isn’t allowed, or a premove can’t be played.', items: [
+    { n: 'X1', name: 'None', desc: 'No sound. What happens now.', p: none },
+    { n: 'X2', name: 'Soft low blip', desc: 'One muffled blip.', p: () => softTone(200, 0.1, 'square', 0.05, 0, null, 700) },
+    { n: 'X3', name: 'Dull tap', desc: 'A light piece click, slowed down.', p: () => L(L3, 0, 0.8, 0.7) },
+    { n: 'X4', name: 'Low bonk', desc: 'A short low bonk.', p: () => softTone(150, 0.14, 'sine', 0.22, 0, 90, 1000) },
+    { n: 'X5', name: 'Two quiet taps', desc: 'Two soft clicks.', p: () => { L(L3, 0, 0.5); L(L3, 0.09, 0.45); } }
+  ] }
+];
+
+// ---- page ----
+const FKEY = 'pawnup.soundlab.favs';
+let favs = new Set();
+try { favs = new Set(JSON.parse(localStorage.getItem(FKEY) || '[]')); } catch (e) {}
+const saveFavs = () => { try { localStorage.setItem(FKEY, JSON.stringify([...favs])); } catch (e) {} };
+function flash(card) { card.classList.add('playing'); setTimeout(() => card.classList.remove('playing'), 900); }
+function card(item, kind) {
+  const el = document.createElement('div');
+  el.className = 'card' + (favs.has(item.n) ? ' fav' : '');
+  const btns = kind === 'after'
+    ? '<button class="btn" type="button" data-a="p">▶ Play</button><button class="btn" type="button" data-a="ctx">After a move</button>'
+    : kind === 'game' ? '<button class="btn" type="button" data-a="p">▶ Play</button><button class="btn" type="button" data-a="game">In a game</button>'
+    : kind === 'one' ? '<button class="btn" type="button" data-a="p">▶ Play</button>'
+    : '<button class="btn" type="button" data-a="m">▶ Move</button><button class="btn" type="button" data-a="c">▶ Capture</button><button class="btn" type="button" data-a="seq">Play a few moves</button>';
+  el.innerHTML = '<div class="top"><span class="num">' + item.n + '</span><div><div class="name">' + item.name + '</div><div class="desc">' + item.desc + '</div></div>' +
+    '<button class="star" type="button" aria-pressed="' + favs.has(item.n) + '" aria-label="Favourite ' + item.n + '">★</button></div><div class="row">' + btns + '</div>';
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    ac();
+    if (b.classList.contains('star')) {
+      if (favs.has(item.n)) favs.delete(item.n); else favs.add(item.n);
+      el.classList.toggle('fav', favs.has(item.n)); b.setAttribute('aria-pressed', String(favs.has(item.n)));
+      saveFavs(); renderPicks(); return;
+    }
+    flash(el);
+    const a = b.dataset.a;
+    if (a === 'm') item.m(0);
+    else if (a === 'c') item.c(0);
+    else if (a === 'seq') { item.m(0); item.o(0.5); item.m(1.0); item.c(1.5); }
+    else if (a === 'p') item.p();
+    else if (a === 'ctx') { REAL[12].m(0); setTimeout(() => item.p(), 260); }
+    // your move, the bot's reply, then this sound in place of your next move
+    else if (a === 'game') { REAL[12].m(0); REAL[12].o(0.5); setTimeout(() => item.p(), 1000); }
+  });
+  return el;
+}
+const host = document.getElementById('sections');
+GROUPS.forEach((g) => {
+  const sec = document.createElement('section');
+  sec.innerHTML = '<h2>' + g.title + '</h2><p>' + g.desc + '</p><div class="grid"></div>';
+  g.items.forEach((s) => sec.querySelector('.grid').appendChild(card(s, g.after ? 'after' : g.game ? 'game' : 'one')));
+  host.appendChild(sec);
+});
+REAL.forEach((s) => document.getElementById('gridReal').appendChild(card(s)));
+SYNTH.forEach((s) => document.getElementById('gridSynth').appendChild(card(s)));
+const ORDER = [...GROUPS.flatMap((g) => g.items), ...REAL, ...SYNTH].map((s) => s.n);
+function pickText() {
+  const list = ORDER.filter((n) => favs.has(n));
+  return { list, text: list.length ? 'My picks: ' + list.join(', ') : 'No picks yet' };
+}
+function renderPicks() {
+  const { list } = pickText();
+  document.getElementById('picks').innerHTML = list.length ? 'Your picks: <b>' + list.join(', ') + '</b>' : '<span class="none">No favourites yet. Tap a star to pick one.</span>';
+}
+renderPicks();
+document.getElementById('vol').addEventListener('input', (e) => { if (master) master.gain.value = +e.target.value; });
+document.getElementById('copy').addEventListener('click', () => {
+  const t = pickText().text, ok = document.getElementById('copied');
+  const show = () => { ok.hidden = false; setTimeout(() => { ok.hidden = true; }, 1500); };
+  // if copying is refused, select the picks text so it can be copied by hand
+  const pick = () => { const r = document.createRange(); r.selectNodeContents(document.getElementById('picks')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+  try { navigator.clipboard.writeText(t).then(show, pick); } catch (e) { pick(); }
+});
+</script>

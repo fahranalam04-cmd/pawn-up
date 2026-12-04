@@ -1,0 +1,288 @@
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <div>
+        <h1>Pawn Up</h1>
+        <small>Free chess trainer for new players</small>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Sections">
+      <button class="tab" type="button" data-view="puzzles" aria-pressed="true">Puzzles</button>
+      <button class="tab" type="button" data-view="play" aria-pressed="false">Play bots</button>
+      <button class="tab" type="button" data-view="openings" aria-pressed="false">Openings</button>
+    </nav>
+    <button class="icon-btn" id="soundBtn" type="button" aria-pressed="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path id="soundWave" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+      <span id="soundLabel">Sound on</span>
+    </button>
+  </header>
+
+  <main class="app" id="view-puzzles" data-view="puzzles">
+    <section class="board-col" aria-label="Puzzle board">
+      <div class="player-bar">
+        <span class="avatar"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8.2" r="4.6"/><path d="M2.5 24c.4-6 4.3-9.4 9.5-9.4s9.1 3.4 9.5 9.4z"/></svg></span>
+        <span class="pname">Opponent</span>
+        <span class="side-dot" id="oppDot" title="Opponent's colour"></span>
+      </div>
+      <div class="board-frame">
+        <div class="board" id="board" role="grid" aria-label="Chess board"></div>
+      </div>
+      <div class="player-bar">
+        <span class="avatar me"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8.2" r="4.6"/><path d="M2.5 24c.4-6 4.3-9.4 9.5-9.4s9.1 3.4 9.5 9.4z"/></svg></span>
+        <span><span class="pname">You</span> <span class="pmeta" id="meRating">(400)</span></span>
+        <span class="side-dot" id="meDot" title="Your colour"></span>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <div class="card turn-card">
+        <div class="turn-bar">
+          <div class="turn-chip w" id="turnChip"></div>
+          <div class="turn-text">
+            <strong id="turnText">White to move</strong>
+            <span id="goalText">Find checkmate in 1 move.</span>
+          </div>
+          <div class="pz-nav">
+            <button class="nav-btn" id="prevBtn" type="button" aria-label="Previous puzzle" title="Previous puzzle (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+            <div class="pz-num" id="pzNum">Puzzle 1 · 300</div>
+            <button class="nav-btn" id="fwdBtn" type="button" aria-label="Next puzzle" title="Next puzzle (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="rating">
+          <div>
+            <div class="label">Puzzle rating</div>
+            <div class="rating-num"><span id="ratingNum">400</span><span class="delta" id="delta">+0</span></div>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat"><b id="streakNum">0</b><span>Streak</span></div>
+          <div class="stat"><b id="bestNum">0</b><span>Best streak</span></div>
+          <div class="stat"><b id="solvedNum">0</b><span>Solved</span></div>
+        </div>
+        <div class="history" id="history" aria-label="Recent results"></div>
+      </div>
+
+      <div class="card feedback" id="feedback" role="status" aria-live="polite">
+        <div class="fb-head"><span class="ico" id="fbIco"></span><span id="fbTitle">Your move</span></div>
+        <div class="fb-body" id="fbBody"></div>
+      </div>
+
+      <div class="actions">
+        <button class="btn" id="hintBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
+          Hint
+        </button>
+        <button class="btn" id="solBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          Solution
+        </button>
+        <button class="btn" id="retryBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          Retry
+        </button>
+        <button class="btn" id="skipBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 4 10 8-10 8V4zM19 5v14"/></svg>
+          Skip
+        </button>
+        <button class="btn primary" id="nextBtn" type="button" hidden>Next puzzle</button>
+      </div>
+
+      <div class="card">
+        <label class="label" for="themeSel">Practise a theme</label>
+        <div class="select-wrap">
+          <select id="themeSel"><option value="all">Mixed (recommended)</option></select>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label">Piece style</div>
+        <div class="sets" id="sets">
+            <button class="set-btn" type="button" data-pieces="staunty" aria-pressed="false"><span class="set-pv"><span><span class="pc wn"></span></span><span><span class="pc bq"></span></span></span>Staunty</button>
+            <button class="set-btn" type="button" data-pieces="gioco" aria-pressed="false"><span class="set-pv"><span><span class="pc wn"></span></span><span><span class="pc bq"></span></span></span>Gioco</button>
+            <button class="set-btn" type="button" data-pieces="maestro" aria-pressed="false"><span class="set-pv"><span><span class="pc wn"></span></span><span><span class="pc bq"></span></span></span>Maestro</button>
+            <button class="set-btn" type="button" data-pieces="california" aria-pressed="false"><span class="set-pv"><span><span class="pc wn"></span></span><span><span class="pc bq"></span></span></span>California</button>
+            <button class="set-btn" type="button" data-pieces="cardinal" aria-pressed="false"><span class="set-pv"><span><span class="pc wn"></span></span><span><span class="pc bq"></span></span></span>Cardinal</button>
+            <button class="set-btn" type="button" data-pieces="chessnut" aria-pressed="false"><span class="set-pv"><span><span class="pc wn"></span></span><span><span class="pc bq"></span></span></span>Chessnut</button>
+            <button class="set-btn" type="button" data-pieces="cburnett" aria-pressed="false"><span class="set-pv"><span><span class="pc wn"></span></span><span><span class="pc bq"></span></span></span>Classic</button>
+        </div>
+      </div>
+
+      <div class="card guide">
+        <h2>How it works</h2>
+        <ol>
+          <li>Each puzzle starts with <b>your opponent&rsquo;s move</b>. Then find the best reply.</li>
+          <li><b>Drag or tap</b> a piece, then tap where it should go.</li>
+          <li><b>Right-click</b> a square to highlight it, or right-click and drag to draw an arrow. Hold Shift, Alt or Ctrl for other colours. Left-click clears them.</li>
+          <li>Solve it first try and your rating goes up. A wrong move costs a few points, then you can keep trying.</li>
+          <li>Using a <b>Hint</b> keeps your rating the same. <b>Solution</b> counts as a miss.</li>
+          <li>Before every move, look for <b>checks, captures and threats</b>.</li>
+        </ol>
+      </div>
+
+      <div class="foot">
+        <span><span id="countText">Puzzles</span><br>Puzzles: <a class="linkish" href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener">Lichess puzzle database</a> (CC0)<br><span id="pieceCredit"></span></span>
+        <span id="resetWrap"><button class="linkish" id="resetBtn" type="button">Reset progress</button></span>
+      </div>
+    </aside>
+  </main>
+
+  <main class="app" id="view-play" data-view="play" hidden>
+    <section class="board-col" aria-label="Game board">
+      <div class="player-bar" id="pTop"></div>
+      <div class="board-row">
+        <div class="evalbar" id="pEval" hidden><div class="fill"></div><span class="evaltxt" id="pEvalTxt"></span></div>
+        <div class="board-frame"><div class="board" id="pBoard" role="grid" aria-label="Chess board"></div></div>
+      </div>
+      <div class="player-bar" id="pBottom"></div>
+    </section>
+
+    <aside class="panel">
+      <!-- choose a bot -->
+      <div id="pSetup" class="panel">
+        <div class="card">
+          <div class="bot-hero" id="botHero"></div>
+          <p class="bot-bio" id="botBio"></p>
+          <div class="bot-groups" id="botGroups"></div>
+        </div>
+        <div class="card">
+          <div class="label">Play as</div>
+          <div class="seg" id="colorSeg">
+            <button type="button" data-color="w" aria-pressed="false"><span class="chipdot side-dot w"></span>White</button>
+            <button type="button" data-color="r" aria-pressed="false">Random</button>
+            <button type="button" data-color="b" aria-pressed="false"><span class="chipdot side-dot b"></span>Black</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="label">Help during the game</div>
+          <div class="toggles">
+            <label class="tog"><input type="checkbox" id="optHints"><span>Best-move button<small>Ask the coach for the best move and why it works.</small></span></label>
+            <label class="tog"><input type="checkbox" id="optFeedback"><span>Rate my moves as I play<small>Each move is marked Best, Good, Mistake, Blunder and so on, with the reason.</small></span></label>
+            <label class="tog"><input type="checkbox" id="optCoach"><span>Always show the best move<small>An arrow and an explanation on every turn. Great for learning, too easy for a real test.</small></span></label>
+            <label class="tog"><input type="checkbox" id="optTakebacks"><span>Takebacks<small>Undo your last move.</small></span></label>
+            <label class="tog"><input type="checkbox" id="optEval"><span>Evaluation bar<small>Shows who is better, measured in pawns.</small></span></label>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="playBtn" type="button">Play</button>
+        </div>
+        <div class="card" id="recentCard" hidden>
+          <div class="label">Recent games</div>
+          <div class="recent" id="recentList"></div>
+        </div>
+        <div class="foot"><span class="engine-chip" id="engineChip"><i></i><span>Engine starts when you play</span></span></div>
+      </div>
+
+      <!-- playing -->
+      <div id="pGame" class="panel" hidden>
+        <div class="card bot-say">
+          <span class="bot-av" id="sayAv"></span>
+          <div class="bubble" id="sayText"></div>
+        </div>
+        <div class="card over-card" id="overCard" hidden>
+          <h2 id="overTitle">You won!</h2>
+          <p id="overReason">by checkmate</p>
+          <div class="actions">
+            <button class="btn primary" id="reviewBtn" type="button">Game Review</button>
+            <button class="btn" id="rematchBtn" type="button">Rematch</button>
+            <button class="btn" id="newBotBtn" type="button">New bot</button>
+          </div>
+        </div>
+        <div class="card feedback" id="pCoach" role="status" aria-live="polite">
+          <div class="fb-head"><span class="ico" id="pCoachIco"></span><span id="pCoachTitle">Your move</span></div>
+          <div class="fb-body" id="pCoachBody"></div>
+        </div>
+        <div class="tools" id="pTools">
+          <button class="btn" id="bestBtn" type="button"></button>
+          <button class="btn" id="undoBtn" type="button"></button>
+          <button class="btn" id="flipBtn" type="button"></button>
+          <button class="btn" id="resignBtn" type="button"></button>
+        </div>
+        <div class="confirm-row card" id="resignConfirm" hidden>Resign this game? <button class="btn sm" id="resignYes" type="button">Resign</button><button class="btn sm" id="resignNo" type="button">Keep playing</button></div>
+        <div class="card">
+          <div class="moves-head"><span class="label">Moves</span><span class="op-name" id="pOpening"></span></div>
+          <div class="moves" id="pMoves"></div>
+        </div>
+      </div>
+
+      <!-- game review -->
+      <div id="pReview" class="panel" hidden>
+        <div class="card" id="rvProgressCard">
+          <div class="label">Game Review</div>
+          <div id="rvProgressText" style="margin-top:6px">Analyzing your game…</div>
+          <div class="progress"><i id="rvBar"></i></div>
+        </div>
+        <div class="card feedback" id="rvCoach" role="status" aria-live="polite" hidden>
+          <div class="fb-head"><span class="ico" id="rvCoachIco"></span><span id="rvCoachTitle"></span></div>
+          <div class="fb-body" id="rvCoachBody"></div>
+        </div>
+        <div class="rv-nav" id="rvNav" hidden>
+          <button class="btn" id="rvFirst" type="button" aria-label="First move"></button>
+          <button class="btn" id="rvPrev" type="button" aria-label="Previous move"></button>
+          <button class="btn" id="rvNext" type="button" aria-label="Next move"></button>
+          <button class="btn" id="rvLast" type="button" aria-label="Last move"></button>
+        </div>
+        <div class="card" id="rvSummary" hidden></div>
+        <div class="card" id="rvGraphCard" hidden>
+          <div class="label">Evaluation</div>
+          <svg class="graph" id="rvGraph" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="Evaluation graph"></svg>
+        </div>
+        <div class="card" id="rvMovesCard" hidden>
+          <div class="moves-head"><span class="label">Moves</span><span class="op-name" id="rvOpening"></span></div>
+          <div class="moves" id="rvMoves"></div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="rvNewBtn" type="button">New game</button>
+          <button class="btn" id="rvRematchBtn" type="button">Rematch</button>
+        </div>
+      </div>
+      <div class="foot"><span>Engine: <a class="linkish" href="https://github.com/niklasf/stockfish.js" target="_blank" rel="noopener">Stockfish 10</a> (GPLv3) · Opening names: <a class="linkish" href="https://github.com/lichess-org/chess-openings" target="_blank" rel="noopener">Lichess openings</a> (CC0)</span></div>
+    </aside>
+  </main>
+
+  <main class="app" id="view-openings" data-view="openings" hidden>
+    <section class="board-col" aria-label="Opening board">
+      <div class="op-title"><strong id="oTitle">Italian Game</strong><span class="pill" id="oSide"></span></div>
+      <div class="board-frame"><div class="board" id="oBoard" role="grid" aria-label="Chess board"></div></div>
+      <div class="op-ctrl">
+        <button class="nav-btn" id="oFirst" type="button" aria-label="Start of the line"></button>
+        <button class="nav-btn" id="oPrev" type="button" aria-label="Previous move"></button>
+        <span class="count" id="oCount">Start</span>
+        <button class="nav-btn" id="oNext" type="button" aria-label="Next move"></button>
+        <button class="nav-btn" id="oLast" type="button" aria-label="End of the line"></button>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <div class="card les-head" id="oHead"></div>
+      <div class="card feedback" id="oNote" role="status" aria-live="polite">
+        <div class="fb-head"><span class="ico" id="oNoteIco"></span><span id="oNoteTitle"></span></div>
+        <div class="fb-body" id="oNoteBody"></div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="oModeBtn" type="button">Practice this line</button>
+        <button class="btn" id="oPlayBtn" type="button">Play it vs a bot</button>
+      </div>
+      <div class="card">
+        <div class="label">The line</div>
+        <div class="line-moves" id="oLine"></div>
+      </div>
+      <div class="card" id="oIdeas"></div>
+      <div class="card">
+        <div class="lesson-groups" id="oList"></div>
+      </div>
+      <div class="card guide">
+        <h2>Five opening rules</h2>
+        <ol class="principles">
+          <li><b>Control the center</b> with pawns on e4, d4 (or e5, d5) and pieces aimed at it.</li>
+          <li><b>Develop knights and bishops</b> before moving the same piece twice.</li>
+          <li><b>Castle early</b> so your king is safe and your rooks connect.</li>
+          <li><b>Don&rsquo;t bring the queen out too early.</b> She gets chased and you lose time.</li>
+          <li><b>Every move, check:</b> what does my opponent&rsquo;s last move attack?</li>
+        </ol>
+      </div>
+    </aside>
+  </main>
+</div>

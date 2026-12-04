@@ -1,0 +1,3 @@
+Move sounds ("Light pieces"): single clicks cut from "Chess Pieces" by MattyCauldron,
+https://freesound.org/people/MattyCauldron/sounds/765866/ , CC0 1.0 (public domain). Trimmed, faded, normalised; mono mp3.
+move = 26.288s, capture = 38.147s, check = 35.224s, castle second click = 11.809s, premove = 33.727s.

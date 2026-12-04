@@ -1,0 +1,23 @@
+// Build the single-file page from src/: node src/build.js [out.html]   (default: pawn-up.html)
+// Then the offline copy: node src/build-standalone.js
+// Order matters: core.js (board, sounds, piece sets) and coach.js come before the modules that use them.
+const fs = require('fs'), path = require('path');
+const R = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+const puzzle = (R('puzzle.head.js') + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
+const sounds = JSON.stringify(Object.fromEntries(['move', 'move2', 'capture', 'medium', 'soft'].map((k) => [k, fs.readFileSync(path.join(__dirname, 'sounds', k + '.mp3')).toString('base64')])));
+const play = R('play.js').replace('/*BOOK*/', () => R('book.json').trim());
+const s = [
+  R('head.html'), '<style>', R('style.css'), R('pieces-neo.css'), '</style>', '',
+  R('body.html'), '',
+  '<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>',
+  '<script>', R('core.js').replace('/*SOUNDS*/{}', () => sounds), '</script>',
+  '<script>', R('coach.js'), '</script>',
+  '<script>', puzzle, '</script>',
+  R('engine.html'),
+  '<script>', play, '</script>', '',
+].join('\n');
+const out = process.argv[2] || path.join(__dirname, '..', 'pawn-up.html');
+fs.writeFileSync(out, s);
+const scripts = [...s.matchAll(/<script>\n([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+scripts.forEach((js) => new Function(js));
+console.log('ok', scripts.length, 'scripts,', (s.length / 1024 / 1024).toFixed(2), 'MB ->', out);
