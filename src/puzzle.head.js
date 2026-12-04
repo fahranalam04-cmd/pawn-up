@@ -273,6 +273,22 @@
     return pick(Object.assign({}, o, { windows: [[t - 60, t + 60], [t - 150, t + 150], [-1e9, 1e9]], mix: { phase: true, cat: true, len: false }, minPool: 10 }));
   }
 
+  // ---------- rating (Elo-style, gentle for a beginner) ----------
+  // The first PROVISIONAL rated puzzles move the rating less: a miss costs at most 8, a solve gains at most 12.
+  // After that a miss costs at most 12 and a solve gains at most 16. Same expected-score formula throughout.
+  const PROVISIONAL = 20;
+  const RATING_CAPS = { prov: { gain: 12, loss: 8, kGain: 24, kLoss: 16 }, full: { gain: 16, loss: 12, kGain: 24, kLoss: 24 } };
+  // kind 'ok' (solved first try) or 'bad' (miss or Solution); `played` = rated puzzles finished so far. Returns the signed change.
+  function ratingDelta(rating, puzzleRating, played, kind) {
+    const c = played < PROVISIONAL ? RATING_CAPS.prov : RATING_CAPS.full;
+    const e = 1 / (1 + Math.pow(10, (puzzleRating - rating) / 400));   // expected score
+    if (kind === 'ok') return clamp(Math.round(c.kGain * (1 - e)), 2, c.gain);
+    if (kind === 'bad') return -clamp(Math.round(c.kLoss * e), 1, c.loss);
+    return 0;
+  }
+  // a piece count from a FEN (kings and pawns included)
+  const pieceCount = (fen) => (fen.split(' ')[0].match(/[a-zA-Z]/g) || []).length;
+
   // ---------- daily puzzle: the same for everyone on a given date ----------
   function fnv1a(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h >>> 0; }
   let dailyPool = null;
@@ -345,7 +361,7 @@
   return {
     CATS, CAT, catOf, PATTERNS, NAMES, TACTIC, tacticsOf, chipOf, labelOf, tipOf, matches, matchesAny,
     ALPHA, decode, gameUrl, pieceAt, pieceOf, phaseOf, lenOf,
-    PHASE_T, LEN_T, CAT_T, pick, pickPractice, pickRush, rushTarget, windowsFor, rng32,
+    PROVISIONAL, ratingDelta, pieceCount, PHASE_T, LEN_T, CAT_T, pick, pickPractice, pickRush, rushTarget, windowsFor, rng32,
     fnv1a, daily, dayKey, dayNum, keyOfNum,
     BOX_DAYS, REVIEW_CAP, reviewMiss, reviewResult, dueList, reviewPick, reviewImport, query
   };

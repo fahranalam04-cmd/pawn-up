@@ -27,6 +27,7 @@
   const uci = (m) => m.from + m.to + (m.promotion || '');
   const parseUci = (u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
   const PIECE = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
+  const PHASE_TAGS = new Set(['endgame', 'rookEndgame', 'pawnEndgame', 'bishopEndgame', 'knightEndgame', 'queenEndgame', 'queenRookEndgame', 'opening', 'middlegame']);
   const MODES = ['rated', 'practice', 'review', 'rush', 'daily'];
   function goalOf(p) {
     const m = p.themes.find((t) => /^mateIn\d$/.test(t));
@@ -67,7 +68,7 @@
   if (!PIECE_SETS[S.pieces]) S.pieces = 'cburnett';
   document.documentElement.dataset.pieces = S.pieces;
   // v3 fields: mode, practice themes, review queue { id: [box, dueDay] }, reviews done today, rush best, daily results
-  const defaults = { pmode: 'rated', pthemes: [], review: {}, revDay: { d: '', n: 0 }, revRecent: [], rushBest: 0, rushLast: null, daily: {}, dkeys: {}, missRun: 0, ptips: {} };
+  const defaults = { pmode: 'rated', pthemes: [], review: {}, revDay: { d: '', n: 0 }, revRecent: [], rushBest: 0, rushLast: null, daily: {}, dkeys: {}, missRun: 0, ptips: {}, tipOff: 0 };
   for (const k in defaults) if (S[k] === undefined || S[k] === null) S[k] = JSON.parse(JSON.stringify(defaults[k]));
   const save = () => {
     S.seen = [...SEEN]; S.solved = [...SOLVED]; S.missed = [...MISSED]; S.fin = [...FIN];
@@ -122,6 +123,23 @@
     board.set(game, lastMove, opts);
   }
   const later = (ms, fn) => { const token = loadToken; setTimeout(() => { if (token === loadToken) fn(); }, ms); };
+  const reduceMotion = () => !!(PU.reduced && PU.reduced());
+  // Status text for a move waits until its piece has finished sliding (0.2 s), and is dropped if other feedback arrived meanwhile.
+  let fbSeq = 0;
+  const afterSlide = (fn) => { const seq = fbSeq; later(reduceMotion() ? 0 : 260, () => { if (seq === fbSeq) fn(); }); };
+  // After Next, Skip or a mode change, bring the board back into view if (and only if) it has scrolled away.
+  function ensureBoardVisible() {
+    try {
+      const el = $('board'), r = el && el.getBoundingClientRect && el.getBoundingClientRect();
+      if (!r || !r.width) return;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      const shown = Math.min(r.bottom, vh) - Math.max(r.top, 0);
+      if (shown >= Math.min(r.height, vh) * 0.6) return;   // already (mostly) in view: never jerk the page
+      const target = $('pzModes') || el;
+      target.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+    } catch (e) {}
+  }
+  let booted = false;
 
   // ---------- picking ----------
   const recentServed = () => S.trail.slice(-30).map((id) => BY_ID[id]).filter(Boolean);
@@ -186,6 +204,7 @@
     save();
     syncButtons();
     render({ animate: false });
+    if (booted) ensureBoardVisible();
     // play the opponent's move that sets up the puzzle, like on chess.com
     later(450, () => {
       const mv = game.move(parseUci(p.moves[0]));
@@ -193,6 +212,14 @@
       PU.moveSound(mv, game, true);
       phase = 'play';
       render();
+      syncButtons();
+      // the text follows the piece: it says what was played once the move has been shown
+      afterSlide(() => oppText(mv, theme));
+    });
+  }
+  function oppText(mv, theme) {
+    const p = P;
+    {
       const opp = 'Your opponent played ' + mv.san + '.';
       if (cur.replay) setFeedback('neutral', cur.retry ? 'Practice run' : 'You’ve played this one', (cur.retry ? '' : 'Solve it again for practice. ') + 'This try won’t change your rating. ' + opp);
       else if (cur.mode === 'practice') {
@@ -205,9 +232,14 @@
         setFeedback('neutral', 'Review: you missed this one before', opp + (e ? ' Solve it cleanly to space it out further (step ' + (e[0] + 1) + ' of 5).' : ''));
       } else if (cur.mode === 'rush') setFeedback('neutral', 'Your move', opp);
       else if (cur.daily) setFeedback('neutral', 'Daily puzzle · ' + prettyDay(cur.daily), opp + ' Unrated.');
-      else setFeedback('neutral', 'Your move', opp);
-      syncButtons();
-    });
+      else setFeedback('neutral', 'Your move', opp + newHereTip());
+    }
+  }
+  // a brand-new profile in Rated mode gets one dismissible line (no modal)
+  function newHereTip() {
+    if (cur.mode !== 'rated' || cur.replay || S.played > 0 || S.tipOff) return '';
+    return '<p class="fb-tip" id="fbTip"><span>New here? Try the Learn tab first, or switch to Practice for unrated puzzles.</span>' +
+      '<button type="button" class="linkish" data-tipx="1" aria-label="Dismiss tip">Dismiss</button></p>';
   }
 
   function finishAll() {
@@ -223,6 +255,7 @@
 
   // ---------- feedback panel ----------
   function setFeedback(kind, title, body) {
+    fbSeq++;
     const fb = $('feedback');
     fb.className = 'card feedback' + (kind === 'good' ? ' good' : kind === 'bad' ? ' bad' : '');
     $('fbIco').innerHTML = kind === 'good' ? ICON.ok : kind === 'bad' ? ICON.bad : kind === 'hint' ? ICON.bulb : kind === 'eye' ? ICON.eye : ICON.move;
@@ -234,8 +267,13 @@
     const g = new Chess(P.fen);
     const sans = P.moves.map((u) => { const m = g.move(parseUci(u)); return m ? m.san : u; });
     const mine = sans.slice(1).map((s, i) => (i % 2 === 0 ? '<b>' + s + '</b>' : s)).join('  ');
-    const tags = [CAT[P.cat].label].concat(P.themes.filter((t) => NAMES[t] && NAMES[t] !== CAT[P.cat].label && !CAT[P.cat].themes.includes(t)).map((t) => NAMES[t]));
-    const uniq = [...new Set(tags)].slice(0, 4);
+    // tactic names first; phase tags (Endgame, Rook endgame...) only when the board really is thin, never on a crowded one
+    const roomy = pz.pieceCount(P.fen) <= 12;
+    const isPhase = (t) => PHASE_TAGS.has(t);
+    const label = P.cat === 'endgame' && !roomy ? CAT.other.label : CAT[P.cat].label;
+    const rest = P.themes.filter((t) => NAMES[t] && NAMES[t] !== label && !CAT[P.cat].themes.includes(t) && (roomy || !isPhase(t)));
+    rest.sort((a, b) => (pz.TACTIC.has(b) ? 1 : 0) - (pz.TACTIC.has(a) ? 1 : 0));
+    const uniq = [...new Set([label].concat(rest.map((t) => NAMES[t])))].slice(0, 4);
     const pattern = P.themes.find((t) => PATTERNS[t]);
     const url = pz.gameUrl(P);
     const gameLink = url ? ' · <a href="' + url + '" target="_blank" rel="noopener">See the real game</a>' : '';
@@ -254,14 +292,12 @@
     $('nextBtn').hidden = playing;
     $('nextBtn').textContent = mode === 'rush' && !rush.on ? 'Start rush' : mode === 'review' && reviewIdle ? 'Go to rated puzzles'
       : mode === 'daily' && !S.trail.slice(S.pos + 1).length ? 'Earlier daily puzzle' : 'Next puzzle';
-    $('retryBtn').style.gridColumn = playing ? '' : '1 / -1';
     $('prevBtn').disabled = rush.on || (P ? S.pos <= 0 : !S.trail.length);
     $('fwdBtn').disabled = rush.on;
     renderStats();
   }
 
   // ---------- rating ----------
-  function expected(pr) { return 1 / (1 + Math.pow(10, (pr - S.rating) / 400)); }
   function showDelta(d) {
     if (dm() === 'zen') return;
     const el = $('delta');
@@ -273,10 +309,9 @@
   function applyResult(kind) {
     // kind: ok | bad | help. Called once per rated puzzle; null when this try doesn't count for rating.
     if (unrated()) return null;
-    const k = S.played < 15 ? 40 : 28;
-    let d = 0;
-    if (kind === 'ok') { d = Math.max(2, Math.round(k * (1 - expected(P.rating)))); S.streak++; S.best = Math.max(S.best, S.streak); }
-    if (kind === 'bad') { d = -Math.max(2, Math.round(k * expected(P.rating))); S.streak = 0; }
+    const d = pz.ratingDelta(S.rating, P.rating, S.played, kind);
+    if (kind === 'ok') { S.streak++; S.best = Math.max(S.best, S.streak); }
+    if (kind === 'bad') S.streak = 0;
     S.rating = Math.max(100, S.rating + d);
     S.played++;
     S.history.push(kind); S.history = S.history.slice(-24);
@@ -405,8 +440,8 @@
         game.undo();
         const right = expectedMove();
         game.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
-        setFeedback('bad', 'Strike ' + rush.strikes + ' of 3', right ? '<p>The move was ' + right.san + '.</p>' : '');
-        later(700, rushAfter);
+        strikeNote('Strike ' + rush.strikes + '/3' + (right ? ' — the move was ' + right.san : ''));
+        later(1000, rushAfter);
         return;
       }
       let d = null;
@@ -431,8 +466,8 @@
     hintLevel = 0;
     phase = 'play';
     render();
-    setFeedback('neutral', 'Opponent played ' + mv.san + '. Your move.', '');
     syncButtons();
+    afterSlide(() => setFeedback('neutral', 'Opponent played ' + mv.san + '. Your move.', ''));
   }
 
   function solved() {
@@ -477,7 +512,8 @@
     const setup = game.move(parseUci(P.moves[0]));
     step = 1; lastMove = { from: setup.from, to: setup.to }; mark = null; hintSq = [];
     render(); syncButtons();
-    setFeedback('eye', inRush ? 'Strike ' + rush.strikes + ' of 3 · watch the solution' : 'Watch the solution', '');
+    setFeedback('eye', inRush ? 'Strike ' + rush.strikes + '/3 · watch the solution' : 'Watch the solution', '');
+    if (inRush) strikeBanner('Strike ' + rush.strikes + '/3');
     let i = 1;
     const playNext = () => {
       if (i >= P.moves.length) {
@@ -504,6 +540,18 @@
     setFeedback('hint', 'Move your ' + PIECE[exp.piece] + ' to ' + exp.to + '.',
       '<p>Now make the move on the board.' + (cur.mode === 'rush' ? ' In Rush a hinted puzzle scores no point.' : unrated() || failed ? '' : ' Your rating won’t change for this one.') + '</p>');
   }
+
+  // a strike in Rush: a message in the feedback card plus a short banner over the board (it never takes clicks)
+  let strikeTimer = null;
+  function strikeBanner(text) {
+    const el = $('pzStrike');
+    if (!el) return;
+    el.textContent = '✗ ' + text;
+    el.classList.add('show');
+    clearTimeout(strikeTimer);
+    strikeTimer = setTimeout(() => el.classList.remove('show'), 1000);
+  }
+  function strikeNote(text) { setFeedback('bad', '✗ ' + text, ''); strikeBanner(text); }
 
   // ---------- Rush: 3 minutes, 3 strikes, getting harder ----------
   function startRush() {
@@ -631,8 +679,8 @@
     failed = true; phase = 'done';
     finish(false);
     rush.strikes++; renderRush();
-    setFeedback('bad', 'Skipped · strike ' + rush.strikes + ' of 3', '');
-    later(300, rushAfter);
+    strikeNote('Skipped, strike ' + rush.strikes + '/3');
+    later(700, rushAfter);
   }
   function setMode(m, opts) {
     opts = opts || {};
@@ -653,6 +701,7 @@
     if (m === 'rush') {
       // wait for Start; leave the board as it is
       abandon(); ++loadToken; phase = 'done';
+      ensureBoardVisible();
       setFeedback('neutral', 'Puzzle Rush', '<p>Solve as many as you can in 3 minutes. They start easy and get harder. Three wrong moves and it’s over. Unrated.</p>');
       syncButtons();
       return;
@@ -663,12 +712,17 @@
   // ---------- mode panel ----------
   const CHIP_KEYS = ['mate1', 'mate2', 'backRankMate', 'smotheredMate', 'hanging', 'fork', 'pin', 'skewer', 'discovered', 'doubleCheck', 'removeDefender', 'trapped',
     'deflection', 'attraction', 'interference', 'intermezzo', 'quiet', 'xray', 'sacrifice', 'promotion', 'defence', 'mate3', 'endgame'];
+  // short names where the full one is long (chips and mastery tiles wrap, but short reads better)
+  const SHORT = { removeDefender: 'Remove defender', capturingDefender: 'Remove defender', discovered: 'Discovered', discoveredAttack: 'Discovered',
+    interference: 'Clearance', backRankMate: 'Back-rank mate', smotheredMate: 'Smothered mate', trapped: 'Trapped piece', trappedPiece: 'Trapped piece',
+    hanging: 'Hanging piece', hangingPiece: 'Hanging piece', doubleCheck: 'Double check', quiet: 'Quiet move', xray: 'X-ray' };
+  const shortOf = (k) => SHORT[k] || pz.labelOf(k);
   const chipCount = {};
   const countFor = (k) => (chipCount[k] !== undefined ? chipCount[k] : (chipCount[k] = PUZZLES.reduce((n, p) => n + (pz.matches(p, k) ? 1 : 0), 0)));
   function buildChips() {
     const keys = CHIP_KEYS.concat(S.pthemes.filter((t) => !CHIP_KEYS.includes(t))).filter((k) => countFor(k) > 0);
     $('themeChips').innerHTML = keys.map((k) => '<button type="button" class="tchip" data-t="' + esc(k) + '" aria-pressed="' + S.pthemes.includes(k) + '">' +
-      esc(pz.labelOf(k)) + ' <small>' + countFor(k).toLocaleString() + '</small></button>').join('');
+      esc(shortOf(k)) + ' <small>' + countFor(k).toLocaleString() + '</small></button>').join('');
   }
   function renderMode() {
     VIEW.dataset.mode = mode;
@@ -753,7 +807,7 @@
       const pct = x && label !== 'New' ? Math.round(100 * x.mastery) : 0;
       return '<button type="button" class="mtile m-' + cls[label] + (x && x.rusty ? ' rusty' : '') + '" data-theme="' + esc(k) + '" title="' +
         esc(pz.labelOf(k) + ': ' + label + (x ? ', ' + x.n + ' tried' : '') + (x && x.rusty ? ', not practised for a month' : '') + '. Click to practise.') + '">' +
-        '<b>' + esc(pz.labelOf(k)) + '</b><span class="mbar"><i style="width:' + pct + '%"></i></span><small>' + label + '</small></button>';
+        '<b>' + esc(shortOf(k)) + '</b><span class="mbar"><i style="width:' + pct + '%"></i></span><small>' + label + '</small></button>';
     }).join('');
     const weak = Object.keys(th).filter((k) => th[k].label === 'Needs practice').sort((a, b) => th[a].mastery - th[b].mastery)[0];
     $('masteryNext').textContent = weak ? 'Try next: ' + pz.labelOf(weak) + ' (needs practice, ' + th[weak].n + ' tried)' : '';
@@ -770,6 +824,12 @@
     if (!P || rush.on) return;
     abandon();
     load(P, { mode: cur.mode === 'rush' || cur.mode === 'review' ? 'practice' : cur.mode, replay: true, retry: true, daily: cur.daily });
+  });
+  $('fbBody').addEventListener('click', (e) => {
+    const x = e.target.closest && e.target.closest('[data-tipx]');
+    if (!x) return;
+    S.tipOff = 1; save();
+    const tip = $('fbTip'); if (tip && tip.remove) tip.remove();
   });
   $('pzModes').addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
   $('themeChips').addEventListener('click', (e) => {
@@ -884,4 +944,5 @@
   S.pos = S.trail.length - 1;
   const last = S.trail[S.pos];
   if (mode === 'rated' && last && !replayed(last)) open(last); else next(true);
+  booted = true;
 })();

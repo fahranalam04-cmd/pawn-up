@@ -30,8 +30,10 @@
 #view-puzzles .mode-note { text-transform: none; letter-spacing: 0; font-weight: 400; }
 #view-puzzles .theme-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 #view-puzzles .tchip {
-  border: 1px solid var(--line); background: var(--panel-2); color: var(--fg); border-radius: 999px; padding: 4px 10px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--fg); border-radius: 14px; padding: 4px 10px;
   font-size: 13px; font-weight: 700; cursor: pointer;
+  /* long names wrap instead of being cut off */
+  max-width: 100%; white-space: normal; text-align: left; line-height: 1.25; overflow-wrap: anywhere;
 }
 #view-puzzles .tchip:hover { border-color: var(--muted); }
 #view-puzzles .tchip small { color: var(--muted); font-weight: 400; }
@@ -47,3 +49,32 @@
 #view-puzzles[data-dm="zen"] .mastery-card,
 #view-puzzles[data-dm="minimal"] .mastery-card,
 #view-puzzles[data-noprog] .mastery-card { display: none; }
+
+/* ---------- stable layout: the action row never moves when the feedback text changes ---------- */
+/* Desktop: the actions sit above the feedback card (rating card, then buttons, then the variable-height card) and the
+   card has a floor height, so what is below it moves less too. */
+#view-puzzles .panel > .feedback { order: 1; min-height: 132px; }
+#view-puzzles .panel > .mastery-card, #view-puzzles .panel > .guide, #view-puzzles .panel > .foot { order: 2; }
+#view-puzzles .actions .btn { min-height: 46px; }
+#view-puzzles #nextBtn { white-space: normal; line-height: 1.15; }
+/* Narrow (single column, style.css puts turn, feedback, actions on top): turn card, then actions, then feedback */
+@media (max-width: 880px) {
+  #view-puzzles .panel > .actions { order: -2; }
+  #view-puzzles .panel > .feedback { order: -1; min-height: 120px; }
+  #view-puzzles .panel > .mastery-card, #view-puzzles .panel > .guide, #view-puzzles .panel > .foot { order: 0; }
+}
+
+/* ---------- Rush strike banner over the board (never takes clicks) ---------- */
+#view-puzzles .board-frame { position: relative; }
+#view-puzzles .pz-strike {
+  position: absolute; left: 50%; bottom: 12px; z-index: 6; transform: translate(-50%, 8px); max-width: calc(100% - 20px);
+  pointer-events: none; padding: 7px 14px; border-radius: 999px; background: var(--bad); color: #fff; box-shadow: var(--shadow);
+  font-weight: 700; font-size: 14px; text-align: center; opacity: 0; transition: opacity .15s, transform .15s;
+}
+#view-puzzles .pz-strike.show { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { #view-puzzles .pz-strike { transition: none; } }
+
+/* ---------- the "new here" tip ---------- */
+#view-puzzles .fb-body .fb-tip { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 14px; color: var(--muted); }
+#view-puzzles .fb-body .fb-tip .linkish { flex: none; }
+#view-puzzles .fb-body .fb-tip:first-child { margin-top: 0; }
