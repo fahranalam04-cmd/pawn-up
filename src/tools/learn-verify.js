@@ -121,10 +121,31 @@ function staticChecks() {
     legalFen(before, 'threat bank');
     const t = LG.threatsAfter(before, u);
     if (!ok(t && t.threats.length === 1, 'threat bank: expected exactly one threat ' + before + ' ' + u)) return;
+    // unambiguous: the threatened piece is the ONLY one of theirs hanging after the move (and it can be saved)
+    ok(LG.cleanThreat(before, u), 'threat bank: another piece is already hanging, so the answer is ambiguous ' + before + ' ' + u);
     ok(LG.load(t.fen).moves({ verbose: true }).some((x) => LG.saveCheck(t.fen, LG.uciOf(x), LG.VAL[t.threats[0].piece]).ok), 'threat bank: no saving move');
     okl.forEach((x) => ok(LG.load(t.fen).move(LG.toMove(x)), 'threat bank: ok move illegal ' + x));
   });
-  info('threat: ' + (BANK.threat || []).length + ' positions, one threat each, saveable');
+  info('threat: ' + (BANK.threat || []).length + ' positions, one threat each, nothing else hanging, saveable');
+  // the three ambiguous items from code review must be rejected by the clean-threat test
+  [['r3r1k1/pbp2ppp/1p1q4/3p4/3P1N2/2P1RP2/PP1Q2PP/5RK1 b - - 0 20', 'b7a6'], ['r7/1p1bkr2/4p3/p7/3bB3/P4N2/1P4PP/R3B2K w - - 0 27', 'e4g6'],
+    ['r4rk1/pp3ppp/4p3/q1P1n3/2Q3P1/2N3P1/PP3P2/3R1RK1 w - - 6 20', 'c4b5']].forEach(([b, u]) => ok(!LG.cleanThreat(b, u), 'threat: ambiguous review item accepted ' + u));
+
+  // lesson puzzles through PU.puzzles.query semantics (ANY listed theme matches): every multi-theme lesson still fills up
+  console.log('\n== Puzzle queries (ANY-theme emulation over puzzles.json) ==');
+  const DB = require('../puzzles.json').map(([id, fen, moves, rating, themes]) => ({ id, fen, moves: moves.split(' '), rating, themes: themes.split(' ') }));
+  const anyQuery = (o) => DB.filter((p) => o.themes.some((t) => p.themes.includes(t)) && p.rating >= o.minRating && p.rating <= o.maxRating);
+  LESSONS.forEach((L) => L.steps.filter((s) => s.gen === 'puzzles').forEach((spec) => {
+    const n = spec.count || 3;
+    const got = LG.pickPuzzles(anyQuery({ themes: [spec.themes[0]], minRating: spec.min || 400, maxRating: spec.max || 1000 }), spec.themes, n);
+    ok(got.length >= n && got.every((p) => spec.themes.every((t) => p.themes.includes(t))), L.id + ': query gave ' + got.length + ' of ' + n + ' puzzles with ' + spec.themes.join('+'));
+    if (spec.themes.length > 1) {
+      // what the old code did: limit 3n over ANY of the themes, then keep those with all of them
+      const old = anyQuery({ themes: spec.themes, minRating: spec.min || 400, maxRating: spec.max || 1000 });
+      const both = old.filter((p) => spec.themes.every((t) => p.themes.includes(t))).length;
+      info(L.id + ': ' + got.length + '/' + n + ' (old limit-' + n * 3 + ' query kept ~' + (both / old.length * n * 3).toFixed(1) + ' on average)');
+    }
+  }));
   (BANK.blunder || []).forEach(([fen, u, safe, ref]) => {
     legalFen(fen, 'blunder bank');
     const g = LG.load(fen), m = g.move(LG.toMove(u));
@@ -155,6 +176,21 @@ function staticChecks() {
   const pr = LG.load('3k4/4P3/4K3/8/8/8/8/8 w - - 0 1'); const pm = pr.move('e8=Q+');
   ok(LG.checkStep({ type: 'play-vs-engine', goal: { promote: true, cap: 12 } }, { g: pr, side: 'w', after: 'user', userMoves: 1, move: pm }).result === 'continue', 'promote: queen the king can take is not success');
   ok(LG.hangingInfo('4k3/8/8/8/8/8/3q4/4K3 w - - 0 1', ['b']).some((h) => h.sq === 'd2'), 'hanging: checking queen the king can take');
+  // underpromotion: K+N (or K+B) vs K is a draw, so only a queen or rook counts
+  const goalP = { type: 'play-vs-engine', goal: { promote: true, cap: 12 } };
+  for (const [san, want] of [['e8=Q', 'success'], ['e8=R', 'success'], ['e8=N', 'not success'], ['e8=B', 'not success']]) {
+    const g = LG.load('8/4P3/8/8/8/8/k7/4K3 w - - 0 1'), m = g.move(san);
+    const r = LG.checkStep(goalP, { g, side: 'w', after: 'user', userMoves: 1, move: m }).result;
+    ok(want === 'success' ? r === 'success' : r !== 'success', 'promote: ' + san + ' should be ' + want);
+  }
+  // saving the threatened piece while leaving an already-hanging pawn en prise is not a save (Nc3 attacked by b4, d4 by Nf5)
+  const sv = '6k1/8/8/5n2/1p1P4/2N5/8/6K1 w - - 0 1';
+  ok(LG.hangingInfo(sv, ['w']).length === 2, 'saveCheck setup: knight and pawn both hanging');
+  ok(!LG.saveCheck(sv, 'c3a4', 3).ok, 'saveCheck: Na4 leaves the d4 pawn hanging');
+  ok(LG.saveCheck(sv, 'c3e2', 3).ok, 'saveCheck: Ne2 saves the knight and guards d4');
+  // draws by repetition say so
+  const rp = new Chess(); ['Nf3', 'Nf6', 'Ng1', 'Ng8', 'Nf3', 'Nf6', 'Ng1', 'Ng8'].forEach((x) => rp.move(x));
+  ok(LG.checkStep({ type: 'play-vs-engine', goal: { mate: true, cap: 30 } }, { g: rp, side: 'b', after: 'user', userMoves: 4 }).reason === 'repetition', 'draw by repetition is reported as repetition');
 }
 
 // ---------------- Stockfish checks ----------------

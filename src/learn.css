@@ -60,6 +60,8 @@
 .lrn-m.bad, .lrn-m.flash-bad { box-shadow: inset 0 0 0 calc(0.5cqi + 2px) rgba(235, 97, 80, .95); background: rgba(235, 97, 80, .3); }
 .lrn-m.miss { box-shadow: inset 0 0 0 calc(0.5cqi + 2px) rgba(255, 170, 0, .95); background: rgba(255, 170, 0, .3); }
 .lrn-m.hintsq { box-shadow: inset 0 0 0 calc(0.4cqi + 2px) rgba(255, 170, 0, .8); }
+.lrn-m.kcur { box-shadow: inset 0 0 0 calc(0.4cqi + 2px) var(--text, #fff); outline: 2px dashed rgba(0, 0, 0, .6); outline-offset: -6px; }
+#lrnBoard:focus-visible { outline: 3px solid rgba(72, 193, 249, .9); outline-offset: 2px; }
 .lrn-m.flash-ok { background: rgba(129, 182, 76, .55); }
 .lrn-m.target::after {
   content: ""; position: absolute; inset: 22%; border-radius: 50%;
