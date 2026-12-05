@@ -631,7 +631,7 @@
     { id: 'priya', name: 'Priya', r: 1200, pc: 'wr', tile: '#e07a7a', tag: 'Opening nerd', bio: 'Knows her openings and spots two-move tactics.', hi: 'Let’s have a good game. I know my openings!' },
     { id: 'dmitri', name: 'Dmitri', r: 1400, pc: 'br', tile: '#6f8fb8', tag: 'Patient squeezer', bio: 'Patient and positional. Slowly squeezes weak pawns.', hi: 'Chess is a long game. Take your time.' },
     { id: 'lena', name: 'Lena', r: 1600, pc: 'wq', tile: '#5fb3a8', tag: 'Tactician', bio: 'Sharp and tactical. Sees forks and pins quickly.', hi: 'Watch your back rank!' },
-    { id: 'kwame', name: 'Kwame', r: 1800, pc: 'bq', tile: '#9a7bd0', tag: 'Rarely blunders', bio: 'A strong club player who rarely blunders.', hi: 'Good luck. I don’t give away much.' },
+    { id: 'kwame', name: 'Kwame', r: 1800, pc: 'bq', tile: '#9a7bd0', tag: 'Solid club player', bio: 'A strong club player. Solid, but still human: punish his slips.', hi: 'Good luck. I don’t give away much.' },
     { id: 'sofia', name: 'Sofia', r: 2000, pc: 'wk', tile: '#cf8a5a', tag: 'Expert', bio: 'Expert level. Turns small advantages into wins.', hi: 'Show me what you’ve learned.' },
     { id: 'arjun', name: 'Arjun', r: 2200, pc: 'bk', tile: '#5f8f5f', tag: 'Candidate master', bio: 'Candidate-master strength. Accurate and calm.', hi: 'Let’s play a serious game.' },
     { id: 'vera', name: 'Vera', r: 2500, pc: 'wk', tile: '#b5495b', tag: 'Master', bio: 'Master level. Very hard to beat.', hi: 'I hope you brought your best moves.' },
@@ -744,6 +744,9 @@
     // 8.7% against 8.0%) and gives about 1.5 bits of variety per move instead of none; T = 1 with no cut-off adds a further
     // 11 cp of tail errors for little extra variety.
     const MAIA_T = 0.8, MAIA_MINP = 0.04;
+    // Bots sharing a network still need to differ, so the temperature falls as the rating rises. On the maia-tune.js set
+    // (Stockfish depth 9) this gives mean losses of about 92 / 78 / 67 / 63 cp for the 1200 / 1400 / 1600 / 1800 bots.
+    const maiaTFor = (r) => (r <= 1400 ? 0.9 : r <= 1600 ? 0.5 : 0.4);
     async function pickMaia(g, r, legal, fens, info, o) {
       const fen = g.fen();
       const hist = fens && fens.length && fens[fens.length - 1] === fen ? fens : [fen];
@@ -752,7 +755,7 @@
       if (!lg || lg.length !== ucis.length) return null;
       const top = Math.max(...lg);
       if (!isFinite(top)) return null;
-      const T = o && o.maiaT !== undefined ? o.maiaT : MAIA_T, minp = o && o.maiaMinP !== undefined ? o.maiaMinP : MAIA_MINP;
+      const T = o && o.maiaT !== undefined ? o.maiaT : (r ? maiaTFor(r) : MAIA_T), minp = o && o.maiaMinP !== undefined ? o.maiaMinP : MAIA_MINP;
       let i;
       if (T <= 0) i = lg.indexOf(top);
       else {
