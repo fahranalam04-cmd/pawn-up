@@ -241,6 +241,8 @@ const test = `
       const pk = pb.querySelector('.promo');
       chk('typedPromotionOpensPicker', !!pk && hist().length === 0 && document.activeElement.dataset.promo === 'q', pk && document.activeElement.className);
       KB.key(document.activeElement, 'ArrowRight'); chk('pickerArrowFocus', document.activeElement.dataset.promo === 'n', document.activeElement.dataset.promo);
+      pb._cb.render(); pb._cb.render();   // the picker is rebuilt on a redraw; the focused piece must stay focused
+      chk('pickerFocusSurvivesRedraw', document.activeElement.dataset.promo === 'n', document.activeElement.dataset.promo);
       KB.key(document.activeElement, 'Enter'); chk('pickerEnterPromotes', /^a8=N/.test(hist()[0] || ''), hist());
       chk('pickerGone', !pb.querySelector('.promo'));
       await game(PROMO); KB.type(pb, 'a7a8r'); chk('typedUciPromotion', /^a8=R/.test(hist()[0] || ''), hist());

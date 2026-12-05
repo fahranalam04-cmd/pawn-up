@@ -1,6 +1,8 @@
 // Headless smoke test of the Puzzles tab: runs progress.js and the built puzzle script against a stub DOM with chess.js,
 // migrates an old v2 save, then plays puzzles in every mode (Rated, Practice, Review, Daily, Rush, Zen auto-advance).
-// usage: node src/tools/puzzle-smoke.js        (takes ~20 s of real timers; no browser needed)
+// Then (keyboard input): checks the typed-move parser in a stub window, and runs the real Puzzles tab in headless Chrome to type moves,
+// use the arrow-key cursor, and check that typing triggers no page shortcut (helpers: kb-helpers.js).
+// usage: node src/tools/puzzle-smoke.js [browserPath]   (about 20 s of real timers, then one headless Chrome run)
 const assert = require('assert');
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const SRC = path.join(__dirname, '..');
@@ -377,6 +379,8 @@ function browserPhase() {
     await waitPlay();
     const f = KB.field(bd);
     await until(() => !f.disabled, 3000);
+    // the puzzle's set-up move by the opponent is read out in SAN
+    chk('opponentMoveAnnounced', await until(() => /^Opponent played \\S+\\.$/.test(KB.live(bd)), 3000), KB.live(bd));
     chk('fieldOnMyTurn', !f.disabled && !f.closest('.cb-type').classList.contains('na'));
     chk('fieldHasLabelAndPlaceholder', f.getAttribute('aria-label') === 'Type a move' && /Nf3/.test(f.placeholder) && !!bd.querySelector('.cb-live[aria-live]'));
     // typing never runs a page shortcut: h (hint), the arrows (back / next) and Enter, all dispatched from the field
@@ -424,6 +428,7 @@ function browserPhase() {
     chk('solvedByArrowKeys', D().phase === 'done', [D().phase, n]);
     // the board focused by the mouse keeps the page's arrow shortcuts: Left goes back
     $('nextBtn').click(); await waitPlay();
+    bd.blur();   // a board the mouse focuses (not one already focused from the keyboard)
     bd.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: -5, clientY: -5 }));
     bd.focus();
     const p1 = D().S.pos; KB.key(bd, 'ArrowLeft'); await sleep(100);

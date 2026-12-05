@@ -295,13 +295,13 @@
       this.annoSq = {}; this.annoAr = {}; this.rdrag = null; this.drag = null; this.premove = null;
       this.pcs = new Map(); this.sqEls = {}; this.laidOut = null; this.fen = null; this.badgeKey = '';
       this.kcur = null; this.kb = false; this.ptr = false; this.field = null; this.annKey = '';
-      el.classList.add('cb');
+      el.classList.add('cb'); el._cb = this;   // (the smoke tests reach the board through this)
       el.innerHTML = '<div class="cb-sqs"></div><div class="cb-pcs"></div><svg class="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg><div class="cb-fx"></div><div class="cb-kc" hidden></div><div class="cb-live sr-only" aria-live="polite" aria-atomic="true"></div>';
       this.sqLayer = el.firstChild; this.pcLayer = this.sqLayer.nextSibling; this.svg = this.pcLayer.nextSibling; this.fx = this.svg.nextSibling;
       this.kcEl = this.fx.nextSibling; this.liveEl = this.kcEl.nextSibling;
       if (!el.hasAttribute('tabindex')) el.tabIndex = 0;
       el.addEventListener('pointerdown', () => { this.ptr = true; this.kb = false; if (this.kcur) { this.kcur = null; this.drawCursor(); } }, true);
-      el.addEventListener('focus', () => { this.kb = !this.ptr; this.ptr = false; this.drawCursor(); });
+      el.addEventListener('focus', () => { this.kb = !this.ptr; this.drawCursor(); });   // ptr stays set until blur: a board the mouse focused keeps the page's arrow shortcuts
       el.addEventListener('blur', () => { this.kb = false; this.ptr = false; this.drawCursor(); });
       el.addEventListener('keydown', (e) => this.key(e));
       this.fx.addEventListener('click', (e) => { const b = this.promo && e.target.closest && e.target.closest('[data-promo]'); if (b) this.pickPromo(b.dataset.promo); });
@@ -356,13 +356,16 @@
         this.fieldError('');
         // an opponent's move that leaves it your turn is read out in SAN once its piece has finished sliding
         if (last && g && typeof g.history === 'function' && this.annKey !== fen) {
-          setTimeout(() => {
+          // views switch to "your move" a little after drawing the position, so look again for a couple of seconds
+          const attempt = (n) => {
             if (this.fen !== fen || this.annKey === fen) return;
             const me = this.o.movable ? this.o.movable() : null;
-            if (!me || g.turn() !== me) return;
-            const h = g.history();
-            if (h.length) { this.annKey = fen; this.say('Opponent played ' + h[h.length - 1] + '.'); }
-          }, reduced() ? 50 : 320);
+            if (me && g.turn() === me) {
+              const h = g.history();
+              if (h.length) { this.annKey = fen; this.say('Opponent played ' + h[h.length - 1] + '.'); }
+            } else if (n < 8) setTimeout(() => attempt(n + 1), 250);
+          };
+          setTimeout(() => attempt(0), reduced() ? 50 : 320);
         }
       }
     }
@@ -471,8 +474,13 @@
           html += '<div class="promo-veil"></div><div class="promo' + (atTop ? '' : ' up') + '" style="left:' + c * 12.5 + '%;' + (atTop ? 'top:0' : 'bottom:0') + '">' +
             ['q', 'n', 'r', 'b'].map((p) => '<button type="button" data-promo="' + p + '" aria-label="Promote to ' + NAME[p] + '"><span class="pc ' + color + p + '"></span></button>').join('') + '</div>';
         }
+        // the picker is rebuilt on every render while it is open: keep the focus on the piece that had it
+        const had = this.promo && document.activeElement && this.fx.contains(document.activeElement) ? document.activeElement.dataset.promo : null;
         this.fx.innerHTML = html;
-        if (this.promo && this.promo.kb) { const b = this.fx.querySelector('[data-promo]'); if (b) b.focus(); }
+        if (this.promo && this.promo.kb) {
+          const b = had ? this.fx.querySelector('[data-promo="' + had + '"]') : this.promo.focused ? null : this.fx.querySelector('[data-promo]');
+          if (b) { b.focus(); this.promo.focused = true; }
+        }
       }
     }
     drawArrows() {
