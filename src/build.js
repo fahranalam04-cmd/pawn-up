@@ -10,6 +10,7 @@ const s = [
   R('head.html'), '<style>', R('style.css'), R('pieces-neo.css'), R('puzzles.css'), R('progress.css'), R('learn.css'), R('bot.css'), '</style>', '',
   R('body.html').replace('<!--LEARN-->', () => R('learn.html')), '',
   '<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>',
+  '<script>', R('backup.js'), '</script>',
   '<script>', R('core.js').replace('/*SOUNDS*/{}', () => sounds), '</script>',
   '<script>', R('coach.js'), '</script>',
   '<script>', R('progress.js'), '</script>',
