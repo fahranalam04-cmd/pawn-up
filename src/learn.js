@@ -1155,7 +1155,11 @@
   const view = $('view-learn');
   const board = new PU.Board($('lrnBoard'), {
     movable: () => (S.step && S.waiting && !S.stepDone ? S.side : null),
-    onMove: (from, to, promo, dragged) => { const T = S.step && TYPES[S.step.type]; if (T && T.move) T.move(from, to, promo, dragged); }
+    onMove: (from, to, promo, dragged) => { const T = S.step && TYPES[S.step.type]; if (T && T.move) T.move(from, to, promo, dragged); },
+    // square-picking steps keep their own cursor below; every other step uses the board's keyboard play
+    keyOff: () => !!pickStep(),
+    // typed moves only where the step takes a move (the field keeps its space so the buttons never shift)
+    typable: () => { const T = S.step && TYPES[S.step.type]; return !!(T && T.move && !T.square); }
   });
   const marksEl = document.createElement('div');
   marksEl.className = 'lrn-marks';
@@ -1199,6 +1203,7 @@
     g: null, last: null, side: 'w', waiting: false, marks: {}, zone: [], big: '', userMoves: 0, idx: 0, ply: 0,
     timer: null, extra: {}, kcur: null
   };
+  board.mountInput();   // "Type a move" under the board (needs S, so it comes after it)
   const engineOK = () => !!(PU.Engine && PU.Engine.analyse);
   const stopEngine = () => { try { if (PU.Engine && PU.Engine.cancel) PU.Engine.cancel('learn'); } catch (e) {} };
   function stopTimer() { if (S.timer) { clearInterval(S.timer); S.timer = null; } }

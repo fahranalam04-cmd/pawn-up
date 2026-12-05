@@ -3,6 +3,8 @@
 // Mo with chat and thinking indicator, takeback, resign, the game-over card, the start of Game Review, and the voice
 // text helper. Headless virtual time runs ahead of the engine worker, so depth-14 work (live labels, the full review)
 // usually does not finish inside the run: those are reported, not checked.
+// The last step (14) covers keyboard input: the "Type a move" field (SAN, UCI, castling, illegal and ambiguous text, bot replies,
+// promotion) and the arrow-key cursor with the promotion picker; its helpers are in kb-helpers.js.
 // usage: node src/tools/play-smoke.js [browserPath]   (writes only to the OS temp folder)
 const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..');
@@ -189,6 +191,66 @@ const test = `
     const rv = await until(() => T.R && T.R.cls, 150000);
     S.shortReview = { done: rv, say: $('rvCoachSay').textContent, summary: $('rvSummary').textContent.replace(/\\s+/g, ' ').slice(0, 90) };
     if (rv) { for (let i = 0; i < 3; i++) $('rvNext').click(); S.shortReview.qTitle = $('rvCoachTitle').textContent; S.shortReview.qBody = $('rvCoachBody').textContent.slice(0, 160); }
+    // 14. keyboard input: the "Type a move" field and the arrow-key cursor, through the same path a mouse move takes
+    try {
+      const KB = window.KB, pb = $('pBoard'), K = (S.keyboard = {});
+      const chk = (name, ok, detail) => { K[name] = ok; if (!ok) out.errors.push('keyboard: ' + name + (detail === undefined ? '' : ' (' + JSON.stringify(detail) + ')')); };
+      PU.showView('play'); T.cfg.wheels = 'off'; T.cfg.voiceOn = false;
+      const mine = () => until(() => T.G.over || (T.G.g.turn() === T.G.you && !T.G.thinking), 60000);
+      const hist = () => T.G.g.history();
+      const game = async (fen, you) => { T.startGame(null, { bot: 'mo', you: you || 'w', fen: fen || undefined }); await sleep(100); await mine(); };
+      // typed SAN, UCI and castling (with zeros), one illegal input, a bot reply after each
+      await game('r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1');
+      const f = KB.field(pb);
+      chk('fieldEnabledOnMyTurn', !f.disabled && !f.closest('.cb-type').classList.contains('na'));
+      KB.type(pb, 'Qd5'); chk('illegalMessage', /isn’t a legal move/.test(KB.error(pb)) && hist().length === 0, KB.error(pb));
+      KB.type(pb, 'xyz'); chk('unreadableMessage', /couldn’t read/.test(KB.error(pb)), KB.error(pb));
+      f.focus(); KB.type(pb, '0-0');
+      chk('castlingWithZeros', hist()[0] === 'O-O', hist());
+      chk('fieldOffWhileBotMoves', f.disabled);
+      chk('errorClearedAfterMove', KB.error(pb) === '' && f.value === '');
+      await mine();
+      chk('botRepliedToTypedMove', T.G.moves.length >= 2, T.G.moves);
+      chk('fieldBackOnMyTurn', !f.disabled && document.activeElement === f);
+      await sleep(500);
+      chk('opponentMoveAnnounced', /^Opponent played \\S+\\.$/.test(KB.live(pb)), KB.live(pb));
+      KB.type(pb, 'a2a3'); chk('typedUci', hist().includes('a3'), hist()); await mine();
+      KB.type(pb, 'H3'); chk('typedSanCaseForgiving', hist().includes('h3'), hist()); await mine();
+      // ambiguous input, then the disambiguated move
+      await game('4k3/8/8/8/8/3N1N2/8/4K3 w - - 0 1');
+      KB.type(pb, 'Ne5'); chk('ambiguousMessage', /Ne5 could be either knight\\. Try Nde5 or Nfe5\\./.test(KB.error(pb)) && hist().length === 0, KB.error(pb));
+      KB.type(pb, 'nde5'); chk('typedDisambiguated', hist()[0] === 'Nde5', hist()); await mine();
+      chk('botRepliedAfterNde5', T.G.moves.length >= 2);
+      // arrow keys: pick up, see the legal-move dots, drop
+      await game();
+      KB.goto(pb, 'e2'); KB.key(pb, 'Enter');
+      chk('dotsOnPickUp', JSON.stringify(KB.dests(pb)) === '["e3","e4"]', KB.dests(pb));
+      KB.key(pb, 'Escape'); chk('escapeCancels', KB.dests(pb).length === 0 && !pb.querySelector('.sq.sel'));
+      const r = KB.drag(pb, 'e2', 'e4');
+      chk('arrowPickAndDrop', T.G.moves[0] === 'e2e4' && r.dots && r.dots.length === 2, [T.G.moves, r]);
+      await mine();
+      chk('botRepliedToDrop', T.G.moves.length >= 2);
+      // a flipped board: Up is towards the top of the screen, which is rank 1 for Black
+      await game(null, 'b');
+      KB.goto(pb, 'e7'); KB.key(pb, 'ArrowUp'); const up = KB.cursor(pb); KB.key(pb, 'ArrowRight'); const rt = KB.cursor(pb);
+      chk('flippedArrows', up === 'e6' && rt === 'd6', [up, rt]);
+      // promotion: typed without a piece opens the picker; arrows + Enter choose
+      const PROMO = '4k3/P7/8/8/8/8/8/4K3 w - - 0 1';
+      await game(PROMO);
+      KB.type(pb, 'a8'); await sleep(50);
+      const pk = pb.querySelector('.promo');
+      chk('typedPromotionOpensPicker', !!pk && hist().length === 0 && document.activeElement.dataset.promo === 'q', pk && document.activeElement.className);
+      KB.key(document.activeElement, 'ArrowRight'); chk('pickerArrowFocus', document.activeElement.dataset.promo === 'n', document.activeElement.dataset.promo);
+      KB.key(document.activeElement, 'Enter'); chk('pickerEnterPromotes', /^a8=N/.test(hist()[0] || ''), hist());
+      chk('pickerGone', !pb.querySelector('.promo'));
+      await game(PROMO); KB.type(pb, 'a7a8r'); chk('typedUciPromotion', /^a8=R/.test(hist()[0] || ''), hist());
+      await game(PROMO); KB.type(pb, 'a8=Q'); chk('typedSanPromotion', /^a8=Q/.test(hist()[0] || ''), hist());
+      // promotion with the board keys: pick up, drop, then a letter
+      await game(PROMO); KB.drag(pb, 'a7', 'a8'); chk('boardPromotionPicker', !!pb.querySelector('.promo') && hist().length === 0);
+      KB.key(pb, 'b'); chk('boardPromotionLetter', /^a8=B/.test(hist()[0] || ''), hist());
+      await game(PROMO); KB.drag(pb, 'a7', 'a8'); KB.key(document.activeElement, 'Escape');
+      chk('pickerEscape', !pb.querySelector('.promo') && hist().length === 0 && !!pb.querySelector('[data-sq="a7"]'));
+    } catch (e) { out.errors.push('keyboard fatal: ' + (e.stack || e)); }
   } catch (e) { out.errors.push('fatal: ' + (e.stack || e)); }
   clearInterval(watch); clearInterval(flusher);
   out.chats = [...chats];
@@ -196,7 +258,7 @@ const test = `
   flush();
 })();
 </script>`;
-html = html.replace(/<\/body>|$/, (m) => test + m);
+html = html.replace(/<\/body>|$/, (m) => '<script>' + require('./kb-helpers.js').replace(/<\/script>/g, '<\\/script>') + '</script>' + test + m);
 fs.writeFileSync(page, html);
 
 const browser = process.argv[2] || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));

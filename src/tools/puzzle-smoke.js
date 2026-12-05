@@ -309,5 +309,140 @@ const ok = (msg) => { steps++; console.log('ok', msg); };
   console.log('progress:', JSON.stringify({ level: st.level, xp: st.xp, today: st.today, streak: st.streak, themes: Object.keys(st.themes).length, hist: st.hist.length }));
   ok('state saved to pawnup.v2 and pawnup.prog');
   console.log(steps + ' smoke steps passed');
-  process.exit(0);
+  parseChecks();
+  browserPhase();
+  process.exit(process.exitCode || 0);
 })().catch((e) => { console.error('SMOKE FAIL:', e.stack || e); process.exit(1); });
+
+// ---------- keyboard input: what the "Type a move" field understands (core.js, run on its own in a stub window) ----------
+function parseChecks() {
+  const w = { localStorage, addEventListener() {}, matchMedia: () => ({ matches: false }), Chess };
+  w.window = w;
+  vm.runInContext(R('core.js'), vm.createContext(w), { filename: 'core.js' });
+  const parse = w.PU.parseMove;
+  const ask = (fen, text) => parse(new Chess(fen), text);
+  const mv = (fen, text) => { const r = ask(fen, text); assert.ok(r.move, text + ' -> ' + JSON.stringify(r)); return r.move.from + r.move.to + (r.move.promotion || '') + (r.pick ? '?' : ''); };
+  const err = (fen, text) => { const r = ask(fen, text); assert.ok(r.err, text + ' should be refused: ' + JSON.stringify(r)); return r.err; };
+  const START = new Chess().fen();
+  for (const [t, u] of [['e4', 'e2e4'], ['E4', 'e2e4'], ['nf3', 'g1f3'], ['Nf3', 'g1f3'], ['NF3', 'g1f3'], ['b4', 'b2b4'], ['Pe4', 'e2e4'], ['e2e4', 'e2e4'], ['e2-e4', 'e2e4'], ['G1F3', 'g1f3'], ['e4!', 'e2e4']]) assert.strictEqual(mv(START, t), u, t);
+  // "b4" is a pawn move, never the bishop; "bc4" is the bishop only when no b-pawn can take there
+  const BISHOP = '4k3/8/8/8/8/8/1P6/1B2K3 w - - 0 1';
+  assert.strictEqual(mv(BISHOP, 'b4'), 'b2b4'); assert.strictEqual(mv(BISHOP, 'Bc2'), 'b1c2'); assert.strictEqual(mv(BISHOP, 'bc2'), 'b1c2');
+  assert.strictEqual(mv('4k3/8/8/8/8/2p5/1P6/1B2K3 w - - 0 1', 'bc3'), 'b2c3');
+  // castling in every spelling
+  const CASTLE = 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1';
+  for (const t of ['O-O', '0-0', 'o-o', 'OO', 'O-O+']) assert.strictEqual(mv(CASTLE, t), 'e1g1', t);
+  for (const t of ['O-O-O', '0-0-0', 'o-o-o', 'ooo']) assert.strictEqual(mv(CASTLE, t), 'e1c1', t);
+  assert.ok(/can’t castle/.test(err(START, 'O-O')));
+  // promotion: with the piece, without it (the board opens its picker)
+  const PROMO = '1k6/4P3/8/8/8/8/8/4K3 w - - 0 1';
+  assert.strictEqual(mv(PROMO, 'e7e8q'), 'e7e8q'); assert.strictEqual(mv(PROMO, 'e8=N'), 'e7e8n'); assert.strictEqual(mv(PROMO, 'e8r'), 'e7e8r');
+  assert.strictEqual(mv(PROMO, 'e8'), 'e7e8?'); assert.strictEqual(mv(PROMO, 'e7e8'), 'e7e8?');
+  // refused: illegal, unreadable, ambiguous
+  assert.ok(/isn’t a legal move/.test(err(START, 'Nf6'))); assert.ok(/isn’t a legal move/.test(err(START, 'e2e5')));
+  assert.ok(/couldn’t read/.test(err(START, 'xyz'))); assert.ok(/couldn’t read/.test(err(START, 'B4')));
+  assert.strictEqual(ask(START, '   ').empty, true);
+  const KN = '4k3/8/8/8/8/3N1N2/8/4K3 w - - 0 1';
+  assert.strictEqual(err(KN, 'Ne5'), 'Ne5 could be either knight. Try Nde5 or Nfe5.');
+  assert.strictEqual(mv(KN, 'nde5'), 'd3e5'); assert.strictEqual(mv(KN, 'Nfxe5'), 'f3e5');
+  assert.ok(/could be/.test(err('4k3/8/8/3p4/2P1P3/8/8/4K3 w - - 0 1', 'd5')));
+  assert.strictEqual(mv('4k3/8/8/3p4/2P1P3/8/8/4K3 w - - 0 1', 'exd5'), 'e4d5');
+  console.log('ok typed-move parser: SAN (case-forgiving), UCI, castling, promotion, illegal, unreadable, ambiguous');
+}
+
+// ---------- keyboard input in the real page: a headless Chrome run of the Puzzles tab ----------
+function browserPhase() {
+  const os = require('os'), { execFileSync } = require('child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'puzzle-kb-'));
+  const page = path.join(tmp, 'page.html');
+  execFileSync(process.execPath, [path.join(SRC, 'build.js'), page]);
+  let html = fs.readFileSync(page, 'utf8');
+  html = html.replace(/<script src="https:\/\/cdnjs[^"]*chess\.min\.js"><\/script>/, () => '<script>var module = undefined;</script><script>' + R('vendor/chess.min.js').replace('</script>', '<\\/script>') + '</script>');
+  const test = `
+<script>
+(async function () {
+  const out = { errors: [], kb: {} };
+  window.addEventListener('error', (e) => out.errors.push(String(e.message)));
+  window.addEventListener('unhandledrejection', (e) => out.errors.push('rejection: ' + String(e.reason && e.reason.stack || e.reason)));
+  const KB = window.KB, sleep = KB.sleep, $ = (id) => document.getElementById(id);
+  const until = async (f, ms) => { const t = performance.now(); while (!f() && performance.now() - t < (ms || 8000)) await sleep(50); return f(); };
+  const chk = (name, ok, detail) => { out.kb[name] = !!ok; if (!ok) out.errors.push('keyboard: ' + name + (detail === undefined ? '' : ' (' + JSON.stringify(detail) + ')')); };
+  try {
+    const PU = window.PU, D = () => PU.puzzles._debug();
+    PU.showView('puzzles');
+    const bd = $('board');
+    const waitPlay = () => until(() => D().phase === 'play' && D().P, 10000);
+    // what the next solution move looks like in SAN (replay the puzzle from its start)
+    const sanOf = (u) => { const g = new Chess(D().P.fen); for (let i = 0; i < D().step; i++) g.move({ from: D().P.moves[i].slice(0, 2), to: D().P.moves[i].slice(2, 4), promotion: D().P.moves[i][4] }); return g.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san; };
+    await waitPlay();
+    const f = KB.field(bd);
+    await until(() => !f.disabled, 3000);
+    chk('fieldOnMyTurn', !f.disabled && !f.closest('.cb-type').classList.contains('na'));
+    chk('fieldHasLabelAndPlaceholder', f.getAttribute('aria-label') === 'Type a move' && /Nf3/.test(f.placeholder) && !!bd.querySelector('.cb-live[aria-live]'));
+    // typing never runs a page shortcut: h (hint), the arrows (back / next) and Enter, all dispatched from the field
+    const pos0 = D().S.pos;
+    ['h', 'H', 'ArrowLeft', 'ArrowRight', 'Enter'].forEach((k) => KB.key(f, k));
+    chk('typingRunsNoShortcut', !document.querySelector('#board .sq.hint') && D().S.pos === pos0 && D().phase === 'play');
+    // illegal and unreadable text give an inline message and play nothing
+    KB.type(bd, 'Qxh9'); chk('unreadableMessage', /couldn’t read/.test(KB.error(bd)), KB.error(bd));
+    KB.type(bd, 'a1a8'); chk('illegalMessage', /isn’t a legal move/.test(KB.error(bd)) && D().phase === 'play', KB.error(bd));
+    // a legal but wrong move behaves like the mouse: it is marked and slides back
+    const right = D().P.moves[D().step];
+    const g0 = new Chess(D().P.fen); for (let i = 0; i < D().step; i++) g0.move({ from: D().P.moves[i].slice(0, 2), to: D().P.moves[i].slice(2, 4), promotion: D().P.moves[i][4] });
+    const wrong = g0.moves({ verbose: true }).find((m) => m.from + m.to !== right.slice(0, 4) && !(() => { const h = new Chess(g0.fen()); h.move(m); return h.in_checkmate(); })());
+    KB.type(bd, wrong.san); chk('wrongMoveMarked', D().phase === 'busy' && !!bd.querySelector('.badge'), D().phase);
+    await until(() => D().phase === 'play', 5000); chk('wrongMoveSlidesBack', D().phase === 'play' && !D().S.solved.includes(D().P.id));
+    // solve by typing: SAN for the first move, UCI for the rest
+    const id = D().P.id; let n = 0;
+    while (D().phase === 'play' && D().P.id === id && n < 12) {
+      const u = D().P.moves[D().step];
+      KB.type(bd, n === 0 ? sanOf(u) : u); n++;
+      await until(() => D().phase !== 'busy' || D().P.id !== id, 5000);
+    }
+    chk('solvedByTyping', D().phase === 'done', [D().phase, n]);
+    await sleep(300);
+    chk('fieldOffWhenDone', f.disabled);
+    // the next puzzle, solved with the arrow keys; the cursor follows the screen even when the board is flipped
+    $('nextBtn').click(); await waitPlay();
+    const id2 = D().P.id; n = 0;
+    while (D().phase === 'play' && D().P.id === id2 && n < 12) {
+      const u = D().P.moves[D().step], from = u.slice(0, 2), to = u.slice(2, 4);
+      if (n === 0) {
+        KB.goto(bd, from);
+        const a = KB.pos(bd, KB.cursor(bd)); KB.key(bd, a[0] < 7 ? 'ArrowRight' : 'ArrowLeft'); const b = KB.pos(bd, KB.cursor(bd));
+        chk('arrowMovesCursorOnScreen', b[0] === a[0] + (a[0] < 7 ? 1 : -1) && b[1] === a[1], [a, b]);
+        await sleep(80);
+        chk('cursorAnnounced', /^[a-h][1-8],/.test(KB.live(bd)), KB.live(bd));
+      }
+      const r = KB.drag(bd, from, to);
+      if (typeof r === 'string') { chk('dragWorked', false, r); break; }
+      if (n === 0) chk('dotsShownOnPickUp', r.dots.includes(to), r.dots);
+      if (u[4]) { await sleep(30); chk('promotionPicker', !!bd.querySelector('.promo')); KB.key(bd, u[4]); }
+      n++;
+      await until(() => D().phase !== 'busy' || D().P.id !== id2, 5000);
+    }
+    chk('solvedByArrowKeys', D().phase === 'done', [D().phase, n]);
+    // the board focused by the mouse keeps the page's arrow shortcuts: Left goes back
+    $('nextBtn').click(); await waitPlay();
+    bd.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: -5, clientY: -5 }));
+    bd.focus();
+    const p1 = D().S.pos; KB.key(bd, 'ArrowLeft'); await sleep(100);
+    chk('mouseFocusKeepsShortcuts', D().S.pos === p1 - 1 && KB.cursor(bd) === null, [p1, D().S.pos]);
+    // h on the page (not in the field) still asks for a hint
+    await waitPlay(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }));
+    chk('hKeyStillHints', !!document.querySelector('#board .sq.hint'));
+  } catch (e) { out.errors.push('fatal: ' + (e.stack || e)); }
+  const pre = document.createElement('pre'); pre.id = 'smoke'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+})();
+</script>`;
+  html = html.replace(/<\/body>|$/, (m) => '<script>' + require('./kb-helpers.js').replace(/<\/script>/g, '<\\/script>') + '</script>' + test + m);
+  fs.writeFileSync(page, html);
+  const browser = process.argv[2] || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));
+  const dom = execFileSync(browser, ['--headless=new', '--disable-gpu', '--virtual-time-budget=60000', '--no-first-run', '--window-size=1280,900', '--user-data-dir=' + path.join(tmp, 'profile'), '--dump-dom', 'file:///' + page.replace(/\\/g, '/')], { maxBuffer: 64 * 1024 * 1024, timeout: 180000 }).toString();
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
+  const m = /<pre id="smoke">([\s\S]*?)<\/pre>/.exec(dom);
+  if (!m) { console.log('KEYBOARD: no output from the browser run (page did not finish)'); process.exitCode = 1; return; }
+  const r = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+  console.log('keyboard in Chrome:', JSON.stringify(r.kb));
+  if (r.errors.length) { console.log('KEYBOARD FAILED:\n  ' + r.errors.join('\n  ')); process.exitCode = 1; } else console.log('KEYBOARD OK (' + Object.keys(r.kb).length + ' checks)');
+}

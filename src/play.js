@@ -1529,8 +1529,10 @@
     },
     // while the bot thinks you can queue your next move, like on the big sites
     premovable: () => (mode === 'game' && G && !G.over && G.g.turn() !== G.you ? G.you : null),
+    typable: () => mode === 'game' || (mode === 'review' && !!(R && R.retry)),
     onMove: (from, to, promo, dragged) => (mode === 'review' ? retryMove(from, to, promo, dragged) : userMove(from, to, promo, dragged))
   });
+  pBoard.mountInput($('pBottom'));   // "Type a move", under the board
 
   // engine status chip
   Engine.onStatus((s, kind) => {
@@ -2795,8 +2797,10 @@
   const O = { L: LESSONS[0], ply: 0, mode: 'learn', wrong: 0, token: 0, done: false };
   const oBoard = new Board($('oBoard'), {
     movable: () => (O.mode === 'practice' && !O.done && O.waiting ? O.L.side : null),
+    typable: () => O.mode === 'practice',
     onMove: (from, to, promo, dragged) => practiceMove(from, to, promo, dragged)
   });
+  oBoard.mountInput();
   const GROUP_LABEL = { w: 'Openings for White', e4: 'Black: answers to 1.e4', d4: 'Black: answers to 1.d4' };
   function renderLessonList() {
     $('oList').innerHTML = Object.keys(GROUP_LABEL).map((k) => '<div><div class="label">' + GROUP_LABEL[k] + '</div><div class="lesson-list">' +

@@ -203,6 +203,76 @@
   const annoColor = (e) => (e.shiftKey ? 'green' : e.altKey ? 'blue' : (e.ctrlKey || e.metaKey) ? 'orange' : 'red');
   const NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
+  // ---------- typed moves ----------
+  // parseMove(game, text) reads what a player typed against the game's legal moves. It never changes the game.
+  //   { empty: true }                   nothing typed
+  //   { move: {from, to, promotion?} }  one legal move
+  //   { move, pick: true }              a promotion move without the piece: the board opens its picker
+  //   { err: 'text for the player' }    unreadable, illegal or ambiguous
+  // SAN is case-forgiving, but a lowercase a-h first letter is a pawn ("b4" is never a bishop): "nf3" is Nf3, and "bc4"
+  // is Bc4 only when no b-pawn can capture there. UCI ("e2e4", "e7e8q") and castling (O-O, 0-0-0, ooo) work too.
+  const PIECE_NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+  const plainSan = (m) => m.san.replace(/[+#]/g, '');
+  function parseMove(g, raw) {
+    const shown = String(raw == null ? '' : raw).trim();
+    if (!shown) return { empty: true };
+    if (!g || typeof g.moves !== 'function') return { err: 'No move can be typed here.' };
+    const legal = g.moves({ verbose: true });
+    const hint = 'Try e4, Nf3, O-O or e2e4.';
+    const illegal = (msg) => ({ err: msg || shown + ' isn’t a legal move here.' });
+    const ambiguous = (cands) => {
+      const sans = [...new Set(cands.map(plainSan))];
+      const froms = [...new Set(cands.map((m) => m.from))];
+      const kind = PIECE_NAME[cands[0].piece];
+      return { err: shown + ' could be ' + (froms.length === 2 ? 'either ' + kind : 'more than one ' + kind) + '. Try ' + sans.slice(0, 4).join(' or ') + '.' };
+    };
+    const finish = (cands, promo) => {
+      if (!cands.length) return illegal();
+      if ([...new Set(cands.map((m) => m.from + m.to))].length > 1) return ambiguous(cands);
+      let c = cands;
+      if (c[0].promotion) {
+        if (promo) c = c.filter((m) => m.promotion === promo);
+        if (!c.length) return illegal();
+        if (!promo) return { move: { from: c[0].from, to: c[0].to }, pick: true };
+      }
+      return { move: { from: c[0].from, to: c[0].to, promotion: c[0].promotion } };
+    };
+    const s = shown.replace(/[‐-―−]/g, '-').replace(/[+#!?]+$/, '').trim();
+    // castling: O-O, 0-0, o-o-o, ooo ...
+    if (/^[0oO](\s*-?\s*[0oO]){1,2}$/.test(s)) {
+      const long = s.replace(/[^0oO]/g, '').length === 3;
+      const c = legal.filter((m) => m.flags.indexOf(long ? 'q' : 'k') >= 0);
+      return c.length ? { move: { from: c[0].from, to: c[0].to } } : illegal('You can’t castle ' + (long ? 'long' : 'short') + ' right now.');
+    }
+    // UCI: e2e4, e2-e4, e7e8q, e7e8=Q
+    let m = /^([a-h][1-8])\s*-?\s*([a-h][1-8])\s*=?\s*([qrbn])?$/i.exec(s);
+    if (m) return finish(legal.filter((x) => x.from === m[1].toLowerCase() && x.to === m[2].toLowerCase()), m[3] && m[3].toLowerCase());
+    // SAN, with or without x, = and the disambiguation
+    let t = s.replace(/^P(?=[a-hA-H])/, '').replace(/[\sx:=-]/gi, '');
+    let promo = null;
+    m = /^(.*[18])([qrbn])$/i.exec(t);
+    if (m) { t = m[1]; promo = m[2].toLowerCase(); }
+    const unread = { err: 'I couldn’t read “' + shown + '”. ' + hint };
+    if (!t) return unread;
+    const asPawn = () => {
+      const p = /^([a-h])?([a-h][1-8])$/.exec(t.toLowerCase());
+      return p && finish(legal.filter((x) => x.piece === 'p' && x.to === p[2] && (!p[1] || x.from[0] === p[1])), promo);
+    };
+    const asPiece = () => {
+      const p = /^([nbrqk])([a-h])?([1-8])?([a-h][1-8])$/.exec(t.toLowerCase());
+      return p && finish(legal.filter((x) => x.piece === p[1] && x.to === p[4] && (!p[2] || x.from[0] === p[2]) && (!p[3] || x.from[1] === p[3])), null);
+    };
+    let out;
+    if (/^[a-h]/.test(t)) {
+      // a lowercase a-h is a pawn; "b" can also be a bishop, but only when no pawn move fits and the text is longer than a square
+      out = asPawn();
+      if (t[0] === 'b' && t.length > 2 && (!out || out.err)) { const alt = asPiece(); if (alt && !alt.err) out = alt; }
+    } else if (/^[A-H]/.test(t)) out = t[0] === 'B' ? asPiece() : asPawn();
+    else out = asPiece();
+    return out || unread;
+  }
+  PU.parseMove = parseMove;
+
   // ---------- the board ----------
   // Pieces are real elements that stay alive between positions. set() works out which piece went where and
   // slides it there (captured pieces fade, castling moves both pieces), so moves, takebacks and stepping
@@ -211,6 +281,12 @@
   // o.movable()    -> colour the user may move now, or null
   // o.premovable() -> colour that may queue a premove while waiting, or null (optional)
   // o.onMove(from, to, promo, dragged)
+  // o.keyOff()     -> true while the view handles the board's keys itself (optional; Learn's square-picking steps)
+  // o.typable()    -> false while the view takes no typed moves at all, which hides the field but keeps its space (optional)
+  // Keyboard: Tab to the board, arrows move a square cursor, Enter/Space picks a piece up and drops it, Esc cancels.
+  // mountInput(after) adds the "Type a move" field; a live region on the board announces the opponent's move.
+  let boardUid = 0;
+  const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   class Board {
     constructor(el, o) {
       this.el = el; this.o = o || {};
@@ -218,9 +294,17 @@
       this.sel = null; this.dests = []; this.arrows = []; this.badge = null; this.hints = []; this.promo = null;
       this.annoSq = {}; this.annoAr = {}; this.rdrag = null; this.drag = null; this.premove = null;
       this.pcs = new Map(); this.sqEls = {}; this.laidOut = null; this.fen = null; this.badgeKey = '';
+      this.kcur = null; this.kb = false; this.ptr = false; this.field = null; this.annKey = '';
       el.classList.add('cb');
-      el.innerHTML = '<div class="cb-sqs"></div><div class="cb-pcs"></div><svg class="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg><div class="cb-fx"></div>';
+      el.innerHTML = '<div class="cb-sqs"></div><div class="cb-pcs"></div><svg class="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg><div class="cb-fx"></div><div class="cb-kc" hidden></div><div class="cb-live sr-only" aria-live="polite" aria-atomic="true"></div>';
       this.sqLayer = el.firstChild; this.pcLayer = this.sqLayer.nextSibling; this.svg = this.pcLayer.nextSibling; this.fx = this.svg.nextSibling;
+      this.kcEl = this.fx.nextSibling; this.liveEl = this.kcEl.nextSibling;
+      if (!el.hasAttribute('tabindex')) el.tabIndex = 0;
+      el.addEventListener('pointerdown', () => { this.ptr = true; this.kb = false; if (this.kcur) { this.kcur = null; this.drawCursor(); } }, true);
+      el.addEventListener('focus', () => { this.kb = !this.ptr; this.ptr = false; this.drawCursor(); });
+      el.addEventListener('blur', () => { this.kb = false; this.ptr = false; this.drawCursor(); });
+      el.addEventListener('keydown', (e) => this.key(e));
+      this.fx.addEventListener('click', (e) => { const b = this.promo && e.target.closest && e.target.closest('[data-promo]'); if (b) this.pickPromo(b.dataset.promo); });
       for (let i = 0; i < 64; i++) {
         const d = document.createElement('div');
         d.innerHTML = '<i class="hl"></i><i class="mk"></i><i class="dt"></i>';
@@ -268,6 +352,19 @@
       this.fen = fen;
       this.syncPieces(!(opts && opts.animate === false));
       this.render();
+      if (!same) {
+        this.fieldError('');
+        // an opponent's move that leaves it your turn is read out in SAN once its piece has finished sliding
+        if (last && g && typeof g.history === 'function' && this.annKey !== fen) {
+          setTimeout(() => {
+            if (this.fen !== fen || this.annKey === fen) return;
+            const me = this.o.movable ? this.o.movable() : null;
+            if (!me || g.turn() !== me) return;
+            const h = g.history();
+            if (h.length) { this.annKey = fen; this.say('Opponent played ' + h[h.length - 1] + '.'); }
+          }, reduced() ? 50 : 320);
+        }
+      }
     }
     syncPieces(anim) {
       if (this.laidOut !== this.flip) { this.layout(); this.pcs.forEach((rec, sq) => this.place(rec.el, sq, false)); anim = false; }
@@ -344,7 +441,18 @@
       }
       this.renderFx();
       this.drawArrows();
+      this.drawCursor();
+      this.refreshInput();
     }
+    drawCursor() {
+      const k = this.kb && this.kcur && !this.promo ? this.kcur : null;
+      if (!k) { this.kcEl.hidden = true; return; }
+      const [c, r] = this.cr(k);
+      this.kcEl.style.left = c * 12.5 + '%'; this.kcEl.style.top = r * 12.5 + '%';
+      this.kcEl.hidden = false;
+    }
+    // announce text to screen readers (the live region is on the board, so it needs no field)
+    say(text) { this.liveEl.textContent = ''; setTimeout(() => { this.liveEl.textContent = text; }, 30); }
     renderFx() {
       const b = this.badge;
       const key = b ? b.sq + (b.cls || '') + (b.kind || '') + this.flip : '';
@@ -364,6 +472,7 @@
             ['q', 'n', 'r', 'b'].map((p) => '<button type="button" data-promo="' + p + '" aria-label="Promote to ' + NAME[p] + '"><span class="pc ' + color + p + '"></span></button>').join('') + '</div>';
         }
         this.fx.innerHTML = html;
+        if (this.promo && this.promo.kb) { const b = this.fx.querySelector('[data-promo]'); if (b) b.focus(); }
       }
     }
     drawArrows() {
@@ -401,11 +510,11 @@
     }
     deselect() { if (this.sel) { this.sel = null; this.dests = []; this.selPre = false; this.render(); } }
     cancelPremove() { if (this.premove) { this.premove = null; this.render(); } }
-    tryMove(from, to, dragged) {
+    tryMove(from, to, dragged, src) {
       const ms = this.legalFrom(from).filter((m) => m.to === to);
       this.sel = null; this.dests = []; this.selPre = false;
       if (!ms.length) { this.syncPieces(true); this.render(); return; }
-      if (ms.some((m) => m.promotion)) { this.promo = { from, to, dragged, color: ms[0].color }; this.render(); return; }
+      if (ms.some((m) => m.promotion)) { this.promo = { from, to, dragged, color: ms[0].color, kb: !!src, src }; this.render(); return; }
       this.render();
       this.o.onMove(from, to, undefined, dragged);
     }
@@ -420,6 +529,165 @@
       this.o.onMove(p.from, p.to, ms.some((m) => m.promotion) ? 'q' : undefined, false);
       return true;
     }
+    // ---------- keyboard input ----------
+    describe(sq) {
+      const p = this.g && this.g.get(sq);
+      return sq + (p ? ', ' + (p.color === 'w' ? 'white ' : 'black ') + PIECE_NAME[p.type] : ', empty') + (this.sel && this.dests.includes(sq) ? ', legal move' : '');
+    }
+    key(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (this.o.keyOff && this.o.keyOff()) return;
+      if (!this.ptr) this.kb = true;   // a key press that reaches the board is keyboard use, unless the mouse focused it
+      const k = e.key;
+      if (this.promo) {
+        // the promotion picker: arrows move between the pieces, Q N R B pick one, Enter or Space picks the focused one, Esc cancels
+        const bs = [...this.fx.querySelectorAll('[data-promo]')];
+        const L = k.length === 1 ? k.toLowerCase() : '';
+        if (L && 'qnrb'.indexOf(L) >= 0) { e.preventDefault(); e.stopPropagation(); this.pickPromo(L); }
+        else if (k === 'Enter' || k === ' ') { e.preventDefault(); e.stopPropagation(); const i = bs.indexOf(document.activeElement); this.pickPromo(bs[i >= 0 ? i : 0].dataset.promo); }
+        else if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); this.cancelPromo(); }
+        else if (ARROWS[k] && bs.length) {
+          e.preventDefault(); e.stopPropagation();
+          const d = ARROWS[k];
+          let step = d[0] || d[1];
+          if (d[1] && this.fx.querySelector('.promo.up')) step = -step;
+          const i = Math.max(0, bs.indexOf(document.activeElement));
+          bs[(i + step + bs.length) % bs.length].focus();
+        }
+        return;
+      }
+      const me = this.o.movable ? this.o.movable() : null;
+      const pre = !me && this.o.premovable ? this.o.premovable() : null;
+      if (k === 'Escape') {
+        if (this.sel || this.premove) { e.preventDefault(); e.stopPropagation(); this.sel = null; this.dests = []; this.selPre = false; this.premove = null; this.render(); this.say('Cancelled'); }
+        else if (this.kcur) { this.kcur = null; this.drawCursor(); }
+        return;
+      }
+      if (!this.kb || !this.g || !(me || pre)) return;
+      const d = ARROWS[k];
+      if (d) {
+        e.preventDefault(); e.stopPropagation();   // not also the page's Back / Next arrows
+        if (!this.kcur) this.kcur = this.sel || (this.flip ? 'e5' : 'e4');
+        else {
+          const [c, r] = this.cr(this.kcur);
+          const nc = Math.max(0, Math.min(7, c + d[0])), nr = Math.max(0, Math.min(7, r + d[1]));
+          this.kcur = FILES[this.flip ? 7 - nc : nc] + ((this.flip ? nr : 7 - nr) + 1);
+        }
+        this.drawCursor();
+        this.say(this.describe(this.kcur));
+      } else if (k === 'Enter' || k === ' ') {
+        e.preventDefault(); e.stopPropagation();
+        if (!this.kcur) { this.kcur = this.sel || (this.flip ? 'e5' : 'e4'); this.drawCursor(); this.say(this.describe(this.kcur)); return; }
+        this.pressSq(this.kcur, me, pre);
+      }
+    }
+    // Enter or Space on a square: the keyboard version of a click (pick up, drop, pick another piece, or put it back)
+    pressSq(sq, me, pre) {
+      const side = me || pre;
+      if (this.sel && this.dests.includes(sq) && this.sel !== sq) {
+        if (this.selPre) { this.premove = { from: this.sel, to: sq }; this.sel = null; this.dests = []; this.selPre = false; sfx.premove(); this.render(); }
+        else this.tryMove(this.sel, sq, false, 'board');
+        return;
+      }
+      const p = this.g.get(sq);
+      if (p && p.color === side) {
+        if (this.premove) this.premove = null;
+        if (this.sel === sq) { this.deselect(); this.say('Put back'); return; }
+        this.select(sq, !me);
+        this.say('Picked up ' + this.describe(sq) + '. ' + (this.dests.length ? 'Moves to ' + this.dests.join(', ') + '.' : 'No legal moves.'));
+      } else {
+        if (this.premove) this.premove = null;
+        this.sel = null; this.dests = []; this.selPre = false; this.render();
+      }
+    }
+    pickPromo(piece) {
+      const p = this.promo;
+      if (!p) return;
+      this.promo = null;
+      this.render();
+      if (p.kb) this.refocus(p.src);
+      this.o.onMove(p.from, p.to, piece, true);
+    }
+    cancelPromo() {
+      const p = this.promo;
+      this.promo = null; this.syncPieces(true); this.render();
+      if (p && p.kb) this.refocus(p.src);
+    }
+    refocus(src) { try { (src === 'field' && this.field && !this.field.input.disabled ? this.field.input : this.el).focus(); } catch (e) {} }
+
+    // ---------- typed moves ----------
+    // Reads the text against the legal moves and plays it exactly like a click would: through tryMove (so a promotion
+    // without a piece opens the picker) or, with the piece given, through onMove as the picker would.
+    typeMove(text) {
+      const me = this.o.movable ? this.o.movable() : null;
+      if (!this.g || typeof this.g.move !== 'function' || !me || this.g.turn() !== me) return { err: 'It isn’t your turn.' };
+      const r = parseMove(this.g, text);
+      if (r.empty || r.err) return r;
+      const f = this.field;
+      this.promo = null; this.sel = null; this.dests = []; this.selPre = false; this.premove = null;
+      this.keepFocus = !!(f && document.activeElement === f.input);
+      if (r.pick || !r.move.promotion) this.tryMove(r.move.from, r.move.to, false, 'field');
+      else { this.render(); this.o.onMove(r.move.from, r.move.to, r.move.promotion, true); }
+      return { ok: true };
+    }
+    // the "Type a move" field, placed after the element `after` (default: after the board's frame)
+    mountInput(after) {
+      if (this.field) return this.field;
+      const id = 'cbt' + (++boardUid);
+      const form = document.createElement('form');
+      form.className = 'cb-type';
+      form.setAttribute('autocomplete', 'off');
+      form.noValidate = true;
+      form.innerHTML = '<input class="cb-type-in" id="' + id + '" type="text" enterkeyhint="go" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24" ' +
+        'placeholder="e.g. Nf3, e4, O-O, e2e4" aria-label="Type a move" aria-describedby="' + id + 'e" title="Type a move and press Enter. To use the keyboard on the board instead: Tab to it, arrow keys to move the cursor, Enter to pick up and drop a piece, Esc to cancel.">' +
+        '<span class="cb-type-err" id="' + id + 'e" role="alert"></span>';
+      const input = form.firstChild, err = input.nextSibling;
+      const f = this.field = { form, input, err };
+      const host = after || this.el.parentNode;
+      host.parentNode.insertBefore(form, host.nextSibling);
+      const submit = () => {
+        const r = this.typeMove(input.value);
+        if (r.empty) return;
+        if (r.err) this.fieldError(r.err);
+        else { input.value = ''; this.fieldError(''); }
+      };
+      input.addEventListener('input', () => this.fieldError(''));
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); submit(); }
+        else if (e.key === 'Escape') { input.value = ''; this.fieldError(''); }
+      });
+      form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+      // keeps itself current even when the view changes whose turn it is without redrawing the board
+      f.timer = setInterval(() => { if (!form.isConnected) clearInterval(f.timer); else this.refreshInput(); }, 250);
+      this.refreshInput();
+      return f;
+    }
+    fieldError(msg) {
+      const f = this.field;
+      if (!f) return;
+      if (f.err.textContent !== msg) f.err.textContent = msg;
+      if (msg) f.input.setAttribute('aria-invalid', 'true'); else f.input.removeAttribute('aria-invalid');
+    }
+    refreshInput() {
+      const f = this.field;
+      if (!f) return;
+      const g = this.g, real = !!(g && typeof g.move === 'function');
+      const typable = real && (this.o.typable ? !!this.o.typable() : true);
+      const me = this.o.movable ? this.o.movable() : null;
+      const on = !!(typable && me && g.turn() === me);
+      f.form.classList.toggle('na', !typable);
+      if (f.input.disabled === on) {
+        // a disabled field loses focus; hand it back when it is the player's turn again (not on touch screens, where that would raise the keyboard)
+        if (!on && document.activeElement === f.input) this.keepFocus = true;
+        f.input.disabled = !on;
+      }
+      if (on && this.keepFocus) {
+        this.keepFocus = false;
+        const a = document.activeElement;
+        if ((!a || a === document.body) && !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) { try { f.input.focus(); } catch (e) {} }
+      }
+    }
+
     // ---------- pointer input ----------
     down(e) {
       if (this.promo) {
