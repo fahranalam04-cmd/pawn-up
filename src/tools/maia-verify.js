@@ -42,6 +42,13 @@ const CASES = [
   ['en passant available (history)', '1.e4 Nf6 2.e5 d5', null, 4, ['1100', '1500']],
   ['en passant available (FEN only)', null, 'rnbqkb1r/ppp1pppp/5n2/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3', 0, ['1100']],
   ['black en passant (history)', '1.d4 a6 2.d5 e5', null, 4, ['1100']],
+  // games that start from a FEN (what "play from this position" does): history is filled with copies of the first position
+  ['FEN start + 3 plies, black to move', 'Bb5 Bc5 O-O', 'r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4', 3, ['1100', '1500']],
+  ['FEN start + 4 plies, white to move', 'Bb5 Bc5 O-O O-O', 'r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4', 4, ['1100', '1900']],
+  ['FEN start + 1 ply, with en passant square', 'Nf6', 'rnbqkbnr/pppp1ppp/8/8/3Pp3/5N2/PPP1PPPP/RNBQKB1R b KQkq d3 0 3', 0, ['1100']],
+  ['FEN only, black to move, en passant capturable', null, 'rnbqkbnr/pppp1ppp/8/8/3Pp3/5N2/PPP1PPPP/RNBQKB1R b KQkq d3 0 3', 0, ['1100', '1500']],
+  ['FEN only, en passant square nobody can capture', null, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1', 0, ['1100', '1500', '1900']],
+  ['FEN start + 6 plies (history just full)', 'Bb5 Bc5 O-O O-O Re1 d6', 'r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4', 6, ['1100']],
   ['threefold shuffle, repetition planes', '1.Nf3 Nf6 2.Ng1 Ng8 3.Nf3 Nf6 4.Ng1 Ng8', null, 8, ['1100', '1500']],
   ['halfmove clock 35, rook endgame', null, '8/5pk1/6p1/3r4/8/5K2/5RP1/8 w - - 35 70', 0, ['1100', '1500', '1900']],
   ['halfmove clock 20, bishop endgame, black', null, '8/5pk1/4b1p1/8/3B4/5K2/6P1/8 b - - 20 60', 0, ['1100']],
