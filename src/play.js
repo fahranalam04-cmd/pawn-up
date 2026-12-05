@@ -644,12 +644,17 @@
   // the bot nearest a rating (for PU.playFrom and the "try a bot ~150 lower" offer)
   const botNear = (r) => BOTS.reduce((a, b) => (Math.abs(b.r - r) < Math.abs(a.r - r) ? b : a), BOTS[0]);
 
+  // does this bot play Maia's human-like moves right now? (its rating is in Maia's range, and the Customise switch is on)
+  const maiaOn = (b) => cfg.maia !== false && Brain.params(b.r).maia;
+  const MAIA_TIP = 'Plays the moves a real player of this rating would, from Maia, a neural network trained on human games. Change it under Customise.';
   // BOT-BRAIN-BEGIN
   // How the bots choose and time their moves. A pure function of its inputs (no DOM, no page state), so
   // src/tools/bot-sanity.js can slice this block out of play.js and run it in Node against real Stockfish.
   //   analyse(fen, { depth, multipv, movetime, searchmoves, tag }) -> Promise<{ best, lines: [{ depth, pv, cp|mate }] } | null>
   //   (scores from White's point of view, null = cancelled), exactly like Engine.analyse.
-  function makeBotBrain(Chess, Coach, analyse, bookEntry) {
+  //   maiaPolicy(fens, ucis, rating) -> Promise<Float32Array|null>: Maia's raw logits for those moves (null = not available),
+  //   fens being the game so far (oldest first, the position to move last). Optional: without it every bot uses Stockfish.
+  function makeBotBrain(Chess, Coach, analyse, bookEntry, maiaPolicy) {
     const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
     const uciOf = (m) => m.from + m.to + (m.promotion || '');
     const other = (c) => (c === 'w' ? 'b' : 'w');
@@ -669,6 +674,8 @@
         T: lerp([[250, 320], [400, 230], [550, 170], [700, 125], [850, 95], [1000, 72], [1200, 52], [1400, 38], [1600, 27], [1800, 19], [2000, 13], [2200, 8], [2500, 3], [2800, 0]], r),
         rand: lerp([[250, 0.32], [400, 0.2], [550, 0.12], [700, 0.07], [850, 0.04], [1000, 0.02], [1200, 0.008], [1400, 0]], r),
         human: r <= 1000,
+        // 1100-1900: the move comes from Maia, a network trained on human games at about that rating (src/maia.js)
+        maia: r >= 1100 && r <= 1900,
         err: lerp([[250, 0.2], [400, 0.12], [550, 0.08], [700, 0.05], [850, 0.03], [1000, 0.018]], r),
         maxErr: r <= 400 ? 1500 : r <= 700 ? 1000 : 700,
         book: Math.round(lerp([[250, 2], [800, 6], [1400, 10], [2000, 16], [2500, 24]], r)),
@@ -728,12 +735,64 @@
       if (Coach.mateMoves(fenAfter, other(x.me)).length) return 'mate';                 // walks into mate in one
       return null;
     }
+    // Maia's pick. Sample the policy over the legal moves at a modest temperature (0.8), after dropping moves far less likely
+    // than the best (the tail beyond that is noise no human at the rating would play). Why sample rather than take the top
+    // move: the top move is deterministic, so a bot would play the same game every time, and a real player picks something
+    // other than the single most likely move about half the time (Maia itself only predicts a human's move about 52% of the
+    // time). Measured on 473 positions from bot games (src/tools/maia-tune.js, judged by Stockfish depth 9): sampling at 0.8
+    // costs about 10 cp a move more than always taking the top move (e.g. Maia 1500: 78 cp against 70 cp, blunders >= 200 cp
+    // 8.7% against 8.0%) and gives about 1.5 bits of variety per move instead of none; T = 1 with no cut-off adds a further
+    // 11 cp of tail errors for little extra variety.
+    const MAIA_T = 0.8, MAIA_MINP = 0.04;
+    async function pickMaia(g, r, legal, fens, info, o) {
+      const fen = g.fen();
+      const hist = fens && fens.length && fens[fens.length - 1] === fen ? fens : [fen];
+      const ucis = legal.map(uciOf);
+      const lg = await maiaPolicy(hist, ucis, r);
+      if (!lg || lg.length !== ucis.length) return null;
+      const top = Math.max(...lg);
+      if (!isFinite(top)) return null;
+      const T = o && o.maiaT !== undefined ? o.maiaT : MAIA_T, minp = o && o.maiaMinP !== undefined ? o.maiaMinP : MAIA_MINP;
+      let i;
+      if (T <= 0) i = lg.indexOf(top);
+      else {
+        // a promotion to anything but a queen is rare in human games: keep it possible, but less likely
+        const w = ucis.map((u, k) => Math.exp((lg[k] - top) / T) * (u.length > 4 && u[4] !== 'q' ? 0.25 : 1));
+        const wmax = Math.max(...w);
+        i = pickWeighted(ucis.map((u, k) => k).filter((k) => w[k] >= wmax * minp), (k) => w[k]);
+      }
+      const raw = Array.from(lg, (v) => Math.exp(v - top)), tot = raw.reduce((a, b) => a + b, 0);
+      const ps = raw.map((v) => v / tot).sort((a, b) => b - a);
+      info.maia = true; info.p = raw[i] / tot;
+      info.close = ps.length > 1 && ps[0] < 0.45 && ps[0] - ps[1] < 0.08;     // several moves a human would consider: a longer think
+      // an opening book move still plays quickly (and the opening is named for the chat), but the choice was Maia's
+      if (bookEntry) { const e = bookEntry(fen); info.book = !!(e && e.length > 1 && e.slice(1).some((s) => s.split(':')[0] === ucis[i])); }
+      // how the bot feels about the position (its own eval, for its chat and its think time): a quick shallow search that
+      // never picks the move; if it fails the bot just has no opinion
+      if (!(o && o.noFeel)) {
+        try {
+          // (capped: while Stockfish is still starting the bot does not wait for its opinion)
+          const res = await Promise.race([analyse(fen, { depth: 8, multipv: 2, movetime: 200, tag: 'bot' }), new Promise((r) => setTimeout(() => r(null), 1500))]);
+          if (res && res.lines.length) {
+            const sgn = g.turn() === 'w' ? 1 : -1, ev = res.lines.map((l) => sgn * Coach.cpScore(l));
+            info.top = ev[0]; info.second = ev.length > 1 ? ev[1] : null;
+          }
+        } catch (e) {}
+      }
+      return { u: ucis[i], info };
+    }
     // -> { u, info: { book, top, second, legal } } (top/second: the bot's own scores in cp, its point of view), or null (cancelled)
-    async function pick(g, r, ply) {
+    // fens: the game so far (oldest first, the current position last), which Maia reads as history; o.maia === false switches Maia off
+    async function pick(g, r, ply, fens, o) {
       const P = params(r);
       const legal = g.moves({ verbose: true });
       const info = { legal: legal.length, book: false, top: null, second: null, kind: null };
       if (legal.length === 1) return { u: uciOf(legal[0]), info };
+      if (P.maia && maiaPolicy && !(o && o.maia === false)) {
+        let res = null;
+        try { res = await pickMaia(g, r, legal, fens, info, o); } catch (e) { res = null; }
+        if (res) return res;      // not available (still loading, or it failed): the Stockfish path below plays this move
+      }
       if (ply < P.book && bookEntry) {
         const e = bookEntry(g.fen());
         if (e && e.length > 1) {
@@ -819,10 +878,10 @@
       const t = med * c * Math.exp(0.45 * n);
       return Math.round(Math.max(f.legal === 1 ? 300 : 400, Math.min(f.legal === 1 ? 700 : r <= 1000 ? 5000 : 7000, t)) + (f.after ? 300 + Math.random() * 300 : 0));
     }
-    return { params, pick, thinkMs, isClose, isSwing, prior, humanError, context };
+    return { params, pick, pickMaia, thinkMs, isClose, isSwing, prior, humanError, context };
   }
   // BOT-BRAIN-END
-  const Brain = makeBotBrain(Chess, Coach, (fen, o) => Engine.analyse(fen, o), bookEntry);
+  const Brain = makeBotBrain(Chess, Coach, (fen, o) => Engine.analyse(fen, o), bookEntry, (fens, ucis, r) => (window.PU.Maia ? window.PU.Maia.policy(fens, ucis, r) : null));
 
   // ---------- bot chat: what each bot says, by trigger (docs/research/tech.md §2) ----------
   // {p}/{P} = a piece name, {o} = an opening name
@@ -1500,7 +1559,7 @@
 
 
   // ================= PLAY =================
-  const cfg = Object.assign({ bot: 'mo', color: 'w', hints: true, takebacks: true, feedback: true, coach: false, evalbar: true, threats: true, wheels: 'full', coachId: 'ada', voiceOn: true, voices: {}, voice2: {} }, store.get('pawnup.play.cfg', {}));
+  const cfg = Object.assign({ bot: 'mo', color: 'w', hints: true, takebacks: true, feedback: true, coach: false, evalbar: true, threats: true, wheels: 'full', coachId: 'ada', voiceOn: true, voices: {}, voice2: {}, maia: true }, store.get('pawnup.play.cfg', {}));
   if (!cfg.voices) cfg.voices = {};
   if (!cfg.voice2) cfg.voice2 = {};
   if (!['full', 'once', 'off'].includes(cfg.wheels)) cfg.wheels = 'full';
@@ -1548,16 +1607,18 @@
     renderCustomSum();
     $('optHints').checked = cfg.hints; $('optFeedback').checked = cfg.feedback; $('optCoach').checked = cfg.coach;
     $('optTakebacks').checked = cfg.takebacks; $('optEval').checked = cfg.evalbar; $('optThreats').checked = cfg.threats;
+    $('optMaia').checked = cfg.maia !== false;
     document.querySelectorAll('#wheelsSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.wheels === cfg.wheels)));
     $('setupUA').hidden = !unassisted();
   }
   function renderSetup() {
     const b = BOT[cfg.bot];
-    $('botHero').innerHTML = botAv(b) + '<div><h2>' + esc(b.name) + '</h2><span class="r">Rating ' + rText(b) + ' · ' + esc(b.tag) + '</span></div>';
+    $('botHero').innerHTML = botAv(b) + '<div><h2>' + esc(b.name) + '</h2><span class="r">Rating ' + rText(b) + ' · ' + esc(b.tag) + '</span>' + (maiaOn(b) ? ' <span class="maia-tag" title="' + esc(MAIA_TIP) + '">Human-like (Maia)</span>' : '') + '</div>';
+    if (maiaOn(b) && window.PU.Maia) window.PU.Maia.warm(b.r);   // start loading the network now, so the first move is not slow
     $('botBio').textContent = b.bio;
     $('playBtn').textContent = 'Play vs ' + b.name;
     $('botGroups').innerHTML = GROUPS.map(([label, lo, hi]) => '<div><div class="label">' + label + '</div><div class="bot-grid">' +
-      BOTS.filter((x) => x.r >= lo && x.r < hi).map((x) => '<button class="bot-tile" type="button" data-bot="' + x.id + '" aria-pressed="' + (x.id === cfg.bot) + '" aria-label="' + esc(x.name) + ', ' + rText(x) + '" title="' + esc(x.name) + ' (' + rText(x) + '): ' + esc(x.tag) + '">' + botAv(x) + rText(x) + '</button>').join('') +
+      BOTS.filter((x) => x.r >= lo && x.r < hi).map((x) => '<button class="bot-tile" type="button" data-bot="' + x.id + '" aria-pressed="' + (x.id === cfg.bot) + '" aria-label="' + esc(x.name) + ', ' + rText(x) + (maiaOn(x) ? ', human-like moves (Maia)' : '') + '" title="' + esc(x.name) + ' (' + rText(x) + '): ' + esc(x.tag) + (maiaOn(x) ? '. Human-like (Maia)' : '') + '">' + botAv(x) + rText(x) + (maiaOn(x) ? '<i class="maia-dot" aria-hidden="true"></i>' : '') + '</button>').join('') +
       '</div></div>').join('');
     $('coachPick').innerHTML = COACHES.map((c) => '<button class="coach-tile" type="button" data-coach="' + c.id + '" aria-pressed="' + (c.id === cfg.coachId) + '"><span class="coach-av">' + c.av + '</span><span><b>' + esc(c.name) + '</b><small>' + esc(c.style) + '</small></span></button>').join('');
     $('coachBio').textContent = coach().bio;
@@ -1595,6 +1656,7 @@
   [['optHints', 'hints'], ['optFeedback', 'feedback'], ['optCoach', 'coach'], ['optTakebacks', 'takebacks'], ['optEval', 'evalbar'], ['optThreats', 'threats']].forEach(([id, k]) => {
     $(id).addEventListener('change', () => { cfg[k] = $(id).checked; saveCfg(); renderAssistToggles(); });
   });
+  $('optMaia').addEventListener('change', () => { cfg.maia = $('optMaia').checked; saveCfg(); renderSetup(); });
   $('wheelsSeg').addEventListener('click', (e) => { const t = e.target.closest('[data-wheels]'); if (!t) return; cfg.wheels = t.dataset.wheels; saveCfg(); renderAssistToggles(); });
   $('recentList').addEventListener('click', (e) => {
     const t = e.target.closest('[data-review]'); if (!t) return;
@@ -1998,7 +2060,7 @@
     // The turn always goes on: whatever fails below (the pick, the think-time features, the move itself) the bot
     // still plays something, so "thinking" can never get stuck.
     let res = null, failed = false;
-    try { res = await Brain.pick(G.g, bot.r, G.moves.length); } catch (e) { failed = true; res = null; }
+    try { res = await Brain.pick(G.g, bot.r, G.moves.length, G.fens, { maia: cfg.maia !== false }); } catch (e) { failed = true; res = null; }
     if (stale()) return;
     if (!res) {
       // an exception in the pick, or the engine could not run: the engine's quick top move, else any legal move
@@ -2018,7 +2080,7 @@
         legal: info.legal, book: info.book, check: G.g.in_check(),
         recapture: !!(m0 && m0.captured && last && last.captured && last.to === m0.to),
         capture: G.g.moves({ verbose: true }).some((x) => x.captured),
-        close: Brain.isClose(bot.r, info.top, info.second),
+        close: !!info.close || Brain.isClose(bot.r, info.top, info.second),
         swing: Brain.isSwing(bot.r, info.top, G.botEval),
         after: !!(last && last.captured)
       });

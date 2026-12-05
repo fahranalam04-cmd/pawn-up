@@ -1,6 +1,6 @@
 // Build the single-file page from src/: node src/build.js [out.html]   (default: pawn-up.html)
 // Then the offline copy: node src/build-standalone.js
-// Order matters: core.js (board, sounds, piece sets) and coach.js come before the modules that use them.
+// Order matters: core.js (board, sounds, piece sets) and coach.js come before the modules that use them; maia.js before play.js.
 const fs = require('fs'), path = require('path');
 const R = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const puzzle = (R('puzzle.head.js') + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
@@ -15,6 +15,8 @@ const s = [
   '<script>', R('progress.js'), '</script>',
   '<script>', puzzle, '</script>',
   R('engine.html'),
+  '<script type="text/plain" id="maiaW">' + R('maia-weights.json').trim() + '</script>',   // packed Maia networks (src/tools/make-maia.js), decoded in a worker on demand
+  '<script>', R('maia.js'), '</script>',
   '<script>', play, '</script>',
   '<script>', R('learn.js'), '</script>', '',
 ].join('\n');
