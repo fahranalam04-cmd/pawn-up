@@ -116,6 +116,8 @@
     movable: () => (P && game && phase === 'play' && game.turn() === player ? player : null),
     onMove: (from, to, promo) => tryMove(from, to, promo)
   });
+  // "Type a move" sits under the board, after the "You" bar
+  if (board.mountInput) { const frame = $('board').parentNode; board.mountInput(frame && frame.nextElementSibling); }
   function render(opts) {
     board.flip = player === 'b';
     board.hints = hintSq;

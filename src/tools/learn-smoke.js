@@ -141,6 +141,9 @@ const test = `
     await PU.learn.open('tac-mate2');
     { const i = T.S.steps.findIndex((s) => s.type === 'play-best'); T.startStep(i);
       const st = T.S.step;
+      // the opponent's set-up move is read out in SAN once it is the player's turn
+      await until(() => T.S.waiting, 8000);
+      out.liveSan = await until(() => /^Opponent played \\S+\\.$/.test(document.querySelector('#lrnBoard .cb-live').textContent), 4000) ? document.querySelector('#lrnBoard .cb-live').textContent : 'none: ' + document.querySelector('#lrnBoard .cb-live').textContent + ' / setup=' + !!st.setup;
       while (!T.S.stepDone) {
         if (!(await until(() => T.S.waiting || T.S.stepDone))) break;
         if (T.S.stepDone) break;
@@ -174,7 +177,35 @@ const test = `
     bd.focus();
     const kd = (key) => bd.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
     kd('ArrowUp'); const cur = T.S.kcur; kd(' ');
-    out.keys = { hint: T.S.hintN === hn + 1, cursor: cur, marked: !!(T.S.marks[cur]) || !T.S.g.get(cur) };
+    const core = bd.querySelector('.cb-kc');
+    out.keys = { hint: T.S.hintN === hn + 1, cursor: cur, marked: !!(T.S.marks[cur]) || !T.S.g.get(cur), coreCursorHidden: !core || core.hidden, fieldHidden: window.KB.field(bd).closest('.cb-type').classList.contains('na') };
+    // keyboard play on a move step: "Type a move" (illegal text, a legal move), no shortcuts while typing, arrow keys + Enter
+    {
+      const KB = window.KB, kb = (out.kb = {});
+      const chk = (name, ok, detail) => { kb[name] = ok; if (!ok) out.errors.push('keyboard: ' + name + (detail === undefined ? '' : ' (' + JSON.stringify(detail) + ')')); };
+      await PU.learn.open('cb-check'); T.startStep(1);
+      await until(() => T.S.waiting, 4000);
+      const lb = document.getElementById('lrnBoard'), f = KB.field(lb);
+      await until(() => !f.disabled, 2000);
+      chk('fieldOnMoveStep', !f.disabled && !f.closest('.cb-type').classList.contains('na'));
+      const h0 = T.S.hintN;
+      KB.key(f, 'h'); KB.key(f, 'H');
+      chk('typingHNoHint', T.S.hintN === h0);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }));
+      chk('hKeyStillHints', T.S.hintN === h0 + 1, [T.S.hintN, h0]);
+      KB.type(lb, 'Qd5'); chk('illegalMessage', /isn’t a legal move/.test(KB.error(lb)) && !T.S.stepDone, KB.error(lb));
+      KB.type(lb, 'Ke2'); chk('illegalKingMove', /isn’t a legal move/.test(KB.error(lb)), KB.error(lb));
+      KB.type(lb, 'kf2');
+      chk('typedMoveSolvesStep', T.S.stepDone && KB.error(lb) === '', [T.S.stepDone, KB.error(lb)]);
+      const i0 = T.S.i;
+      KB.key(f, 'Enter'); KB.key(f, 'ArrowRight');
+      chk('typingNoNext', T.S.i === i0 && T.S.stepDone);
+      T.startStep(1); await until(() => T.S.waiting, 4000);
+      const r = KB.drag(lb, 'e1', 'd2');
+      chk('arrowDotsAndDrop', T.S.stepDone && r.dots && r.dots.join() === 'd1,d2,f1,f2', [T.S.stepDone, r]);
+      T.startStep(0); await sleep(500);
+      chk('fieldHiddenOnInfoStep', f.closest('.cb-type').classList.contains('na') && f.disabled);
+    }
     // hints through to the answer arrow: text hints cost 1 each, the arrow costs 1 more; a hint with nothing to show is free
     await PU.learn.open('mate-backrank');
     T.startStep(0);
@@ -193,7 +224,7 @@ const test = `
   const pre = document.createElement('pre'); pre.id = 'smoke'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();
 </script>`;
-html = html.replace(/<\/body>|$/, (m) => test + m);
+html = html.replace(/<\/body>|$/, (m) => '<script>' + require('./kb-helpers.js').replace(/<\/script>/g, '<\\/script>') + '</script>' + test + m);
 fs.writeFileSync(page, html);
 
 const browser = process.argv[2] || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));
@@ -222,8 +253,8 @@ console.log('errors:', r.errors.length ? '\n  ' + r.errors.join('\n  ') : 'none'
 console.log('line (Legal\'s trap):', JSON.stringify(r.line));
 console.log('punish (Scholar ...Nf6??):', JSON.stringify(r.punish));
 console.log('puzzle (mate in 2):', JSON.stringify(r.puzzle));
-console.log('saved state lessons:', Object.keys(r.state.lessons).length, '| engine drill:', JSON.stringify(r.engine), '| puzzles stub:', JSON.stringify(r.stub), 'practice ->', JSON.stringify(r.practiced), '| keys:', JSON.stringify(r.keys), '| hints:', JSON.stringify(r.hints));
-const played = r.line && r.line.done && r.line.mate && r.punish && r.punish.sawMate && r.punish.waiting && r.punish.restoredPlies === 5 && r.puzzle && r.puzzle.done && r.engine && r.engine.moved && r.stub && r.stub.usedStub && r.stub.backRank && r.keys && r.keys.hint && r.keys.cursor && r.keys.marked && r.hints && r.hints.pen === r.hints.texts + 1 && r.hints.arrows > 0 && r.hints.free;
+console.log('opponent move read out:', r.liveSan); console.log('saved state lessons:', Object.keys(r.state.lessons).length, '| engine drill:', JSON.stringify(r.engine), '| puzzles stub:', JSON.stringify(r.stub), 'practice ->', JSON.stringify(r.practiced), '| keys:', JSON.stringify(r.keys), '| hints:', JSON.stringify(r.hints));
+const played = r.line && r.line.done && r.line.mate && r.punish && r.punish.sawMate && r.punish.waiting && r.punish.restoredPlies === 5 && r.puzzle && r.puzzle.done && r.engine && r.engine.moved && r.stub && r.stub.usedStub && r.stub.backRank && r.keys && r.keys.hint && r.keys.cursor && r.keys.marked && r.keys.coreCursorHidden && r.keys.fieldHidden && r.kb && Object.values(r.kb).every(Boolean) && /^Opponent played /.test(r.liveSan) && r.hints && r.hints.pen === r.hints.texts + 1 && r.hints.arrows > 0 && r.hints.free;
 console.log(played ? 'PLAYED FLOWS OK' : 'PLAYED FLOWS FAILED');
 console.log(layoutOK ? 'LAYOUT OK' : 'LAYOUT FAILED', '|', newOK ? 'NEW-PROFILE OK' : 'NEW-PROFILE FAILED', '|', textOK ? 'TEXT OK' : 'TEXT FAILED');
 if (rn.errors.length) console.log('phone errors:\n  ' + rn.errors.join('\n  '));
