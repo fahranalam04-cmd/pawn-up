@@ -271,6 +271,12 @@
           <p class="coach-bio" id="voiceNote" hidden>This browser can’t speak out loud. Try Microsoft Edge or Chrome.</p>
         </div>
         <div class="custom-sec">
+          <div class="label">Opponent</div>
+          <div class="toggles">
+            <label class="tog"><input type="checkbox" id="optMaia"><span>Human-like moves<small>Bots rated 1100 to 1900 play the moves a real player of that rating would, from a neural network called Maia. Turn it off to play the same bots with Stockfish’s moves instead.</small></span></label>
+          </div>
+        </div>
+        <div class="custom-sec">
           <div class="assist-head"><span class="label">Assists</span><span class="ua-badge" id="setupUA" hidden>Unassisted</span></div>
           <div class="toggles">
             <label class="tog"><input type="checkbox" id="optHints"><span>Hints<small>One tap shows the best move as an arrow, and why it works.</small></span></label>
@@ -396,7 +402,7 @@
           <button class="btn" id="rvRematchBtn" type="button">Rematch</button>
         </div>
       </div>
-      <div class="foot"><span>Engine: <a class="linkish" href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish 19</a> (GPLv3) · Opening names: <a class="linkish" href="https://github.com/lichess-org/chess-openings" target="_blank" rel="noopener">Lichess openings</a> (CC0)</span></div>
+      <div class="foot"><span>Engine: <a class="linkish" href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish 19</a> (GPLv3) · Opening names: <a class="linkish" href="https://github.com/lichess-org/chess-openings" target="_blank" rel="noopener">Lichess openings</a> (CC0) · Human-like bots: <a class="linkish" href="https://github.com/CSSLab/maia-chess" target="_blank" rel="noopener">Maia Chess</a> by the CSSLab, University of Toronto (GPL-3.0), in the <a class="linkish" href="https://github.com/LeelaChessZero/lc0" target="_blank" rel="noopener">Leela Chess Zero</a> network format (GPL-3.0)</span></div>
     </aside>
   </main>
 
