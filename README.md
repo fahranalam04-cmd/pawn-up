@@ -126,4 +126,4 @@ docs/verify/      Stockfish verification manifests
 
 ## Licence
 
-GPL-3.0, because the project bundles Stockfish and Maia. Third-party components and their licences are listed in [NOTICE](NOTICE).
+GPL-3.0 for the code, because the project bundles Stockfish and Maia. Some optional piece sets are CC BY-NC-SA (non-commercial); every third-party component and its licence is listed in [NOTICE](NOTICE).
