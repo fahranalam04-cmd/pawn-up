@@ -78,3 +78,50 @@
 #view-puzzles .fb-body .fb-tip { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 14px; color: var(--muted); }
 #view-puzzles .fb-body .fb-tip .linkish { flex: none; }
 #view-puzzles .fb-body .fb-tip:first-child { margin-top: 0; }
+
+/* ---------- Difficulty (Rated tab): offsets around your rating, or one named tier ---------- */
+#view-puzzles .diff-card { padding: 0; }
+#view-puzzles .diff-toggle {
+  width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border: 0; border-radius: 14px;
+  background: transparent; color: var(--fg); cursor: pointer; text-align: left; font: inherit;
+}
+#view-puzzles .diff-toggle:hover { background: var(--panel-2); }
+#view-puzzles .diff-now { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
+#view-puzzles .diff-chev {
+  width: 9px; height: 9px; flex: none; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: translateY(-25%) rotate(45deg); transition: transform .15s;
+}
+#view-puzzles .diff-toggle[aria-expanded="true"] .diff-chev { transform: translateY(25%) rotate(-135deg); }
+#view-puzzles .diff-body { padding: 0 16px 14px; }
+#view-puzzles .diff-sec { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--fg); }
+#view-puzzles .diff-sec + .diff-offsets, #view-puzzles .diff-sec + .diff-tiers { margin-top: 6px; }
+#view-puzzles .diff-offsets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#view-puzzles .diff-tiers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+#view-puzzles .diff-btn {
+  min-height: 44px; min-width: 0; padding: 5px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
+  color: var(--fg); font: inherit; font-size: 14px; font-weight: 700; line-height: 1.15; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; text-align: center;
+}
+#view-puzzles .diff-btn small { font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+#view-puzzles .diff-btn:hover { border-color: var(--muted); }
+#view-puzzles .diff-btn[aria-pressed="true"] { background: var(--good-bg); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+#view-puzzles .diff-tier { align-items: flex-start; padding: 5px 9px; text-align: left; }
+#view-puzzles .diff-tier b { font-size: 14px; }
+#view-puzzles .diff-tier .diff-st { font-size: 11px; }
+#view-puzzles .diff-tier .diff-st:empty { display: none; }
+#view-puzzles .diff-info p { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+#view-puzzles .diff-info b { color: var(--fg); }
+#view-puzzles .diff-info .diff-meta { font-size: 13px; }
+#view-puzzles .diff-rated { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 6px; font-size: 14px; color: var(--fg); cursor: pointer; }
+#view-puzzles .diff-rated input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
+/* the puzzle's tier, under the goal line */
+#view-puzzles .turn-text .tier-pill {
+  display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--muted); font-size: 12px; font-weight: 700; line-height: 1.5;
+}
+#view-puzzles .turn-text .tier-pill[hidden] { display: none; }
+#view-puzzles .turn-text #goalText { display: block; }
+@media (max-width: 380px) {
+  #view-puzzles .diff-offsets { grid-template-columns: repeat(2, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { #view-puzzles .diff-chev { transition: none; } }

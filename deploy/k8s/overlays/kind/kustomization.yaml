@@ -1,0 +1,26 @@
+# Single-node kind cluster for CI: images are side-loaded with `kind load docker-image pawn-up-api:ci`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: pawn-up-api
+    newTag: ci
+patches:
+  - target:
+      kind: Deployment
+      name: pawn-up-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: pawn-up-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 2

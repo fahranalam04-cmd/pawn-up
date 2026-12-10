@@ -1,0 +1,5 @@
+# local Stockfish binary for integration tests / verify runs (not committed)
+.bin/
+# local verify outputs
+*.jsonl
+!testdata/*.jsonl

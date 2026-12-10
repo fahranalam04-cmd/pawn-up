@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pawn-up-api
+data:
+  PORT: "8080"
+  ENGINE_POOL_SIZE: "2"
+  ENGINE_THREADS: "1"
+  ENGINE_HASH_MB: "32"
+  ANALYZE_MAX_INFLIGHT: "4"
+  ANALYZE_MAX_NODES: "2000000"
+  ANALYZE_DEFAULT_NODES: "500000"
+  ANALYZE_TIMEOUT: "10s"
+  DRAIN_DELAY: "5s"
+  SHUTDOWN_GRACE: "15s"

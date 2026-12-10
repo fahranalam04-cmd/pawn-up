@@ -1,0 +1,156 @@
+name: ci
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Official Stockfish 19 release, x86-64 "universal" build (picks its code path at runtime). Digest from the release.
+  SF_URL: https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz
+  SF_SHA256: 9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f
+  STATICCHECK_VERSION: v0.8.2 # staticcheck 2026.2.2
+
+jobs:
+  node:
+    name: page tests + build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # Headless, no engine or browser needed. (puzzle-smoke, play-smoke, learn-smoke drive Chrome;
+      # learn-verify without --quick, bot/maia/coach tools need Stockfish/lc0: not run here.)
+      - name: puzzle data and picker tests
+        run: node src/tools/puzzle-test.js
+      - name: difficulty tier tests
+        run: node src/tools/tiers-test.js
+      - name: progress tests
+        run: node src/tools/progress-test.js
+      - name: Learn lessons (chess.js checks, no engine)
+        run: node src/tools/learn-verify.js --quick
+      - name: build the page
+        run: |
+          mkdir -p _out
+          node src/build.js _out/pawn-up.html
+          test "$(stat -c %s _out/pawn-up.html)" -gt 1000000
+
+  go:
+    name: go vet / staticcheck / test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: services/go.mod
+          cache-dependency-path: services/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: go vet
+        run: go vet ./...
+      - name: staticcheck
+        run: go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...
+      - name: fetch Stockfish (pinned, sha256-checked) for the integration tests
+        run: |
+          mkdir -p .bin && cd .bin
+          curl -fsSL -o sf.tar.gz "$SF_URL"
+          echo "$SF_SHA256  sf.tar.gz" | sha256sum -c -
+          tar xzf sf.tar.gz --strip-components=1 stockfish/stockfish-linux-x86-64-universal
+          mv stockfish-linux-x86-64-universal stockfish && rm sf.tar.gz
+          test -x stockfish
+          echo "STOCKFISH_PATH=$PWD/stockfish" >> "$GITHUB_ENV"
+      - name: go test (race detector when cgo is available)
+        run: |
+          if [ "$(go env CGO_ENABLED)" = "1" ] && command -v gcc >/dev/null; then
+            go test -race -count=1 ./...
+          else
+            echo "::warning::cgo unavailable, running without -race"
+            go test -count=1 ./...
+          fi
+
+  e2e:
+    name: images + kind
+    needs: [go]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      NS: pawn-up
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: build images
+        run: |
+          docker build -f services/Dockerfile --target api -t pawn-up-api:ci .
+          docker build -f services/Dockerfile --target web -t pawn-up-web:ci .
+          docker image ls --filter "reference=pawn-up-*"
+      - name: web image serves the page (read-only rootfs, non-root)
+        run: |
+          docker run -d --name web --read-only --tmpfs /tmp --cap-drop ALL -p 8081:8080 pawn-up-web:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8081/healthz && break; sleep 1; done
+          # save first: grep -q exits early, and under pipefail curl would then fail with a write error
+          curl -fsS -o /tmp/page.html localhost:8081/
+          grep -q "<title>Pawn Up" /tmp/page.html
+          docker rm -f web
+      - name: create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          config: deploy/kind/cluster.yaml
+          cluster_name: pawn-up
+      - name: load image and deploy
+        run: |
+          kind load docker-image pawn-up-api:ci --name pawn-up
+          kubectl apply -k deploy/k8s/overlays/kind
+          kubectl -n "$NS" rollout status deployment/pawn-up-api --timeout=180s
+      - name: smoke tests through the Service
+        run: |
+          kubectl -n "$NS" port-forward svc/pawn-up-api 18080:80 > /tmp/pf.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS localhost:18080/healthz >/dev/null 2>&1 && break; sleep 1; done
+          set -x
+          curl -fsS localhost:18080/healthz | jq -e '.status == "ok"'
+          curl -fsS localhost:18080/readyz | jq -e '.status == "ready" and (.engine | startswith("Stockfish"))'
+          tiers=$(curl -fsS localhost:18080/v1/tiers)
+          echo "$tiers" | jq -e '(.tiers | length) > 0 and .total > 0'
+          tier=$(echo "$tiers" | jq -r '[.tiers[] | select(.count > 0)][0].id')
+          curl -fsS "localhost:18080/v1/puzzles/random?tier=${tier}" | jq -e --arg t "$tier" '.tier == $t and (.moves | length) >= 2 and (.fen | length) > 10'
+          # mate in one: Ra8#
+          curl -fsS -X POST localhost:18080/v1/analyze -H 'Content-Type: application/json' \
+            -d '{"fen":"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1","multipv":2,"nodes":200000}' \
+            | jq -e '.bestmove == "a1a8" and .lines[0].mate == 1'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:18080/v1/analyze -d '{"fen":"not a fen"}')
+          test "$code" = 400
+          curl -fsS localhost:18080/metrics | grep -E '^pawnup_engine_pool_size 2$'
+      - name: verify Job completes
+        run: |
+          for i in $(seq 1 120); do
+            ok=$(kubectl -n "$NS" get job verify-sample -o jsonpath='{.status.succeeded}')
+            bad=$(kubectl -n "$NS" get job verify-sample -o jsonpath='{.status.failed}')
+            [ "$ok" = "1" ] && break
+            [ -n "$bad" ] && [ "$bad" -ge 2 ] && break
+            sleep 5
+          done
+          kubectl -n "$NS" logs job/verify-sample
+          test "$(kubectl -n "$NS" get job verify-sample -o jsonpath='{.status.succeeded}')" = "1"
+      - name: diagnostics
+        if: failure()
+        run: |
+          kubectl -n "$NS" get all,pdb,hpa,cm -o wide || true
+          kubectl -n "$NS" describe deployment/pawn-up-api job/verify-sample || true
+          kubectl -n "$NS" describe pods || true
+          kubectl -n "$NS" logs -l app.kubernetes.io/name=pawn-up-api --tail=200 --all-containers || true
+          kubectl -n "$NS" logs -l app.kubernetes.io/name=pawn-up-verify --tail=200 || true
+          kubectl -n "$NS" get events --sort-by=.lastTimestamp || true
+          cat /tmp/pf.log || true

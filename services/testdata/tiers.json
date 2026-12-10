@@ -1,0 +1,5 @@
+[
+  {"id":"starter","name":"Starter","min":0,"max":999,"blurb":"Fixture tier for tests."},
+  {"id":"club","name":"Club","min":1000,"max":1499,"blurb":"Fixture tier for tests."},
+  {"id":"strong","name":"Strong","min":1500,"max":3500,"blurb":"Fixture tier for tests."}
+]

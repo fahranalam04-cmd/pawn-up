@@ -70,7 +70,9 @@ store['pawnup.v2'] = JSON.stringify({
   seen: [inSet[0].id, inSet[1].id, inSet[2].id, inSet[3].id, 'zzOLD1', 'zzOLD2'], history: ['ok', 'bad', 'ok'], filter: 'fork',
   played: 40, pieces: 'cburnett', trail: ['zzOLD3', forkOne.id], pos: 1, seenV: 1, classicV: 1
 });
-const puzzleScript = (R('puzzle.head.js') + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
+const tiersScript = R('tiers.js').replace('/*TIERS*/null', () => R('tiers.json').trim());
+const puzzleScript = (R('puzzle.head.js') + tiersScript + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
+const TIERS = JSON.parse(R('tiers.json'));
 vm.runInContext(R('progress.js'), ctx, { filename: 'progress.js' });
 vm.runInContext(puzzleScript, ctx, { filename: 'puzzle.js' });
 
@@ -101,7 +103,74 @@ const pick = (id, data) => els[id].fire('click', { dataset: data, closest() { re
 let steps = 0;
 const ok = (msg) => { steps++; console.log('ok', msg); };
 
+// ---------- saves that name puzzle ids the pool no longer has (ids dropped between releases) ----------
+// Boots the page script in a fresh stub environment per saved state; nothing may throw, the board must show a valid pool puzzle,
+// and Next / Back must keep working.
+const GONE = ['0HONH', '8769R', 'Pvvrc', 'PU8NB', 'STxLw', 'F6ewT', 'Ezelh'];
+async function missingIdsCheck() {
+  const poolIds = new Set(ALL.map((p) => p.id));
+  GONE.forEach((id) => assert.ok(!poolIds.has(id), id + ' is meant to be absent from the pool'));
+  const real = ALL.filter((p) => p.rating >= 500 && p.rating < 800);
+  const dayKey = pz.dayKey(new Date());
+  const base = () => ({
+    rating: 600, solved: [GONE[0], real[0].id], missed: [GONE[1], real[1].id], seen: GONE.concat([real[0].id, real[1].id]), fin: [GONE[2]],
+    history: ['ok', 'bad'], played: 5, pieces: 'cburnett', seenV: 1, classicV: 1, v3: 1,
+    trail: [real[2].id, GONE[3], GONE[4]], pos: 2, revRecent: [GONE[5], GONE[0]], revDay: { d: dayKey, n: 0 },
+    review: { [GONE[0]]: [0, 0], [GONE[1]]: [2, 0], [GONE[2]]: [0, 1] },
+    lkeys: { [GONE[3]]: 2, [GONE[4]]: 1 }, dkeys: { [GONE[3]]: dayKey }, daily: { [dayKey]: 'ok' },
+    diff: { kind: 'tier', off: 0, tier: 'starter', rated: true, miss: 1, stats: { starter: [2, 3] } }
+  });
+  const cases = [
+    ['rated, current puzzle missing', (s) => { s.pmode = 'rated'; }],
+    ['rated, whole trail missing', (s) => { s.pmode = 'rated'; s.trail = GONE.slice(); s.pos = 3; }],
+    ['pos beyond a trail that shrinks', (s) => { s.pmode = 'rated'; s.trail = [GONE[0], real[3].id, GONE[1]]; s.pos = 0; }],
+    ['review, only missing ids in the queue', (s) => { s.pmode = 'review'; }],
+    ['review, missing ids plus one real one due', (s) => { s.pmode = 'review'; s.review[real[4].id] = [0, 0]; }],
+    ['practice', (s) => { s.pmode = 'practice'; s.pthemes = ['fork']; }],
+    ['daily with missing keys', (s) => { s.pmode = 'daily'; }],
+    ['offset difficulty', (s) => { s.pmode = 'rated'; s.diff = { kind: 'offset', off: 300, tier: 'gone', stats: {} }; }],
+  ];
+  for (const [name, mut] of cases) {
+    const st = {}, els2 = {}, boards2 = [];
+    const doc = { ...document, getElementById: (id) => els2[id] || (els2[id] = new El(id)), documentElement: { dataset: {} }, body: { dataset: { view: 'puzzles' }, appendChild() {} }, addEventListener() {} };
+    const ls = { getItem: (k) => (k in st ? st[k] : null), setItem: (k, v) => { st[k] = String(v); }, removeItem: (k) => { delete st[k]; } };
+    const pu = { sfx: PU.sfx, sound: PU.sound, moveSound: () => {}, Board: class { constructor(el, o) { this.opts = o; boards2.push(this); } set(g) { this.g = g; } clearAnno() {} }, showView: () => {} };
+    const w = { ...win, PU: pu, document: doc, localStorage: ls, addEventListener() {} };
+    w.window = w; w.self = w;
+    const c2 = vm.createContext(w);
+    const saved = base(); mut(saved);
+    st['pawnup.v2'] = JSON.stringify(saved);
+    st['pawnup.prog'] = JSON.stringify({ xp: 50, solved: GONE.slice(), attempts: GONE.map((id) => ({ id })) });
+    try {
+      vm.runInContext(R('progress.js'), c2, { filename: 'progress.js' });
+      vm.runInContext(puzzleScript, c2, { filename: 'puzzle.js' });
+    } catch (e) { assert.fail(name + ': load threw ' + (e.stack || e)); }
+    const D2 = () => pu.puzzles._debug();
+    const valid = (label) => {
+      const d = D2();
+      assert.ok(d.P && poolIds.has(d.P.id) && !GONE.includes(d.P.id), name + ' ' + label + ': shows a pool puzzle, got ' + (d.P && d.P.id));
+      assert.ok(boards2[0] && boards2[0].g, name + ' ' + label + ': board has a position');
+    };
+    valid('on load');
+    for (let i = 0; i < 40 && D2().phase !== 'play'; i++) await sleep(50);
+    if (D2().mode !== 'review' || D2().phase !== 'done') assert.strictEqual(D2().phase, 'play', name + ': never became playable');
+    for (let i = 0; i < 3; i++) {
+      els2.nextBtn.fire('click'); valid('after Next #' + (i + 1));
+      for (let k = 0; k < 40 && D2().phase !== 'play'; k++) await sleep(50);
+    }
+    els2.prevBtn.fire('click'); valid('after Back');
+    els2.prevBtn.fire('click'); valid('after Back x2');
+    const S2 = D2().S;
+    assert.ok(S2.trail.every((id) => poolIds.has(id)), name + ': trail holds only pool ids');
+    // switching to Review afterwards still copes with a queue of only missing ids
+    els2.pzModes.fire('click', { dataset: { mode: 'review' }, closest() { return this; } });
+    for (let k = 0; k < 10; k++) await sleep(30);
+    const d = D2(); assert.ok(!d.P || !GONE.includes(d.P.id), name + ': review never serves a missing id');
+  }
+  ok('saves naming dropped puzzle ids (trail, current, review queue, seen/solved/missed/fin, lkeys, dkeys, daily, tier stats, revRecent, pawnup.prog): ' + cases.length + ' cases load, show a valid puzzle, Next/Back/Review work');
+}
 (async () => {
+  await missingIdsCheck();
   // migration
   let S = D().S;
   assert.strictEqual(S.rating, 612); assert.ok(S.solved.includes('zzOLD1') && S.missed.includes('zzOLD2'));
@@ -109,7 +178,11 @@ const ok = (msg) => { steps++; console.log('ok', msg); };
   assert.ok(S.review[inSet[2].id] && !S.review.zzOLD2);
   assert.ok(PU.progress.state().xp >= 20); assert.strictEqual(PU.progress.state().hist[0][1], 612);
   assert.ok(!S.trail.includes('zzOLD3'));
-  ok('v2 save migrated: rating kept, fork filter -> Practice, misses -> Review, XP imported, unknown ids ignored');
+  // a save from before the Difficulty control gets the default: Normal (the old Rated behaviour), its tier preset to the rating's
+  const same = (a, b, m) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), m);   // objects from the vm realm
+  same(S.diff, { kind: 'offset', off: 0, tier: 'starter', rated: false, miss: 0, stats: {} });
+  same(PU.puzzles.difficulty(), { kind: 'offset', off: 0, tier: 'starter', rated: false });
+  ok('v2 save migrated: rating kept, fork filter -> Practice, misses -> Review, XP imported, unknown ids ignored, difficulty defaults to Normal');
 
   // practice
   await waitPlay();
@@ -297,15 +370,74 @@ const ok = (msg) => { steps++; console.log('ok', msg); };
   PU.puzzles.practice([tiny]);
   for (let i = 0; i < 6; i++) { await waitPlay(); assert.ok(pz.matches(D().P, tiny)); click('skipBtn'); }
   await waitPlay();
-  PU.puzzles.practice(['vukovicMate']);   // no puzzles in this set: dropped, falls back to other themes
+  // a theme with no puzzles in this set is dropped and other themes are used (since the harder tiers arrived every
+  // Lichess mate pattern has puzzles, so use a pattern name the set doesn't have)
+  const none = Object.keys(pz.PATTERNS).find((t) => !ALL.some((p) => p.themes.includes(t))) || 'noSuchMate';
+  PU.puzzles.practice([none]);
   await waitPlay();
-  assert.ok(!D().S.pthemes.includes('vukovicMate'));
+  assert.ok(!D().S.pthemes.includes(none));
   ok('thin practice themes cycle; empty themes are dropped (' + tiny + ')');
+
+  // difficulty: a tier (unrated by default), its miss drift, offsets (rated), and Back never rates a ladder puzzle
+  pick('pzModes', { mode: 'rated' });
+  await waitPlay();
+  assert.strictEqual(els.diffCard.hidden, false, 'Difficulty shows in Rated');
+  click('diffToggle');
+  assert.strictEqual(els.diffBody.hidden, false); assert.strictEqual(els.diffToggle.attrs['aria-expanded'], 'true');
+  const gm = TIERS.find((t) => t.id === 'grandmaster');
+  const missL = D().S.missRun, rL = D().S.rating, histL = PU.progress.state().hist.length, playedL = D().S.played, xpL = PU.progress.state().xp;
+  pick('diffBody', { tier: 'grandmaster' });
+  await waitPlay();
+  assert.ok(D().P.rating >= gm.min && D().P.rating <= gm.max, 'ladder puzzle in its tier: ' + D().P.rating);
+  assert.strictEqual(D().cur.unr, true); assert.ok(/^Unrated/.test(els.pzNum.textContent), els.pzNum.textContent);
+  assert.strictEqual(els.pzTier.textContent, 'Grandmaster'); assert.ok(/Grandmaster \(2400–2699\)/.test(els.diffInfo.innerHTML));
+  assert.strictEqual(els.diffRatedWrap.hidden, false);
+  await solve();
+  assert.strictEqual(D().S.rating, rL, 'an unrated ladder solve leaves the rating alone');
+  assert.strictEqual(D().S.played, playedL); assert.strictEqual(PU.progress.state().hist.length, histL, 'no rating-history point');
+  assert.ok(PU.progress.state().xp > xpL, 'XP still counts');
+  assert.strictEqual(JSON.stringify(D().S.diff.stats.grandmaster), '[1,1]');
+  for (let k = 1; k <= 3; k++) {
+    click('nextBtn'); await wrongMove();
+    assert.strictEqual(D().S.rating, rL, 'an unrated ladder miss leaves the rating alone');
+    await sleep(900); click('solBtn');
+    assert.strictEqual(D().S.diff.miss, k);
+    assert.ok(D().P.rating >= gm.min && D().P.rating <= gm.max);
+    await sleep(100);
+  }
+  click('nextBtn'); await waitPlay();
+  const low = D().P;
+  assert.ok(low.rating >= gm.min && low.rating <= gm.min + 100, 'three misses drift to the bottom of the tier: ' + low.rating);
+  assert.strictEqual(D().S.missRun, missL, 'the rated miss run is untouched by the ladder');
+  // switch to Harder: rated, centred on rating + 300; Back onto the unplayed ladder puzzle keeps it unrated
+  D().S.missRun = 0;   // earlier steps left 3 rated misses in a row, which would serve one easier puzzle first
+  pick('diffBody', { off: '300' });
+  await waitPlay();
+  assert.strictEqual(D().cur.unr, false); assert.ok(/^Rated/.test(els.pzNum.textContent));
+  const tH = Math.max(400, rL + 300);
+  assert.ok(D().P.rating >= tH - 150 && D().P.rating <= tH + 100, 'Harder puzzle near ' + tH + ': ' + D().P.rating);
+  click('prevBtn'); await waitPlay();
+  assert.strictEqual(D().P.id, low.id); assert.strictEqual(D().cur.unr, true, 'Back onto a ladder puzzle stays unrated'); assert.strictEqual(D().cur.replay, false);
+  await solve();
+  assert.strictEqual(D().S.rating, rL);
+  // the rated switch: ladder puzzles then count like any rated puzzle
+  pick('diffBody', { tier: 'club' });
+  els.diffRated.fire('change', { checked: true });
+  click('nextBtn'); await waitPlay();
+  assert.strictEqual(D().cur.unr, false); assert.ok(D().P.rating >= 1200 && D().P.rating <= 1499);
+  await solve();
+  assert.ok(D().S.rating > rL, 'a rated ladder solve moves the rating');
+  pick('diffBody', { off: '0' });
+  await waitPlay();
+  assert.strictEqual(JSON.stringify(PU.puzzles.difficulty()), JSON.stringify({ kind: 'offset', off: 0, tier: 'club', rated: true }));
+  assert.ok(/^Normal/.test(els.diffNow.textContent), els.diffNow.textContent);
+  ok('difficulty: Grandmaster tier unrated (rating, history untouched; per-tier stats), 3 misses drift low, Harder is rated near R+300, Back keeps ladder puzzles unrated, rated switch');
 
   // persistence
   PU.progress.flush();
   const saved = JSON.parse(store['pawnup.v2']), prog = JSON.parse(store['pawnup.prog']);
   assert.ok(saved.solved.includes('zzOLD1') && saved.v3 === 1 && saved.rating === D().S.rating);
+  assert.ok(saved.diff && saved.diff.kind === 'offset' && saved.diff.stats.grandmaster[1] >= 4, 'difficulty saved in pawnup.v2');
   assert.ok(prog.xp > 0 && prog.hist.length >= 3 && prog.themes);
   const st = PU.progress.state();
   console.log('progress:', JSON.stringify({ level: st.level, xp: st.xp, today: st.today, streak: st.streak, themes: Object.keys(st.themes).length, hist: st.hist.length }));

@@ -1,10 +1,12 @@
 
-// The Puzzles tab: board, modes (Rated, Practice, Review, Rush, Daily), saved progress and the progression panel.
-// Pure logic lives in puzzle.head.js (PU.pz); XP, goals and mastery in progress.js (PU.progress).
+// The Puzzles tab: board, modes (Rated, Practice, Review, Rush, Daily), the Difficulty control, saved progress and the
+// progression panel. Pure logic lives in puzzle.head.js (PU.pz) and tiers.js (PU.tiers); XP, goals and mastery in
+// progress.js (PU.progress).
 (function () {
   'use strict';
   const PU = window.PU;
   const pz = PU.pz;
+  const TR = PU.tiers && PU.tiers.TIERS && PU.tiers.TIERS.length ? PU.tiers : null;
   const { CATS, CAT, PATTERNS, NAMES } = pz;
 
   // Real puzzles from the Lichess puzzle database (CC0), each played and rated by hundreds to thousands of people.
@@ -68,8 +70,25 @@
   if (!PIECE_SETS[S.pieces]) S.pieces = 'cburnett';
   document.documentElement.dataset.pieces = S.pieces;
   // v3 fields: mode, practice themes, review queue { id: [box, dueDay] }, reviews done today, rush best, daily results
-  const defaults = { pmode: 'rated', pthemes: [], review: {}, revDay: { d: '', n: 0 }, revRecent: [], rushBest: 0, rushLast: null, daily: {}, dkeys: {}, missRun: 0, ptips: {}, tipOff: 0 };
+  // Difficulty (added later, so older saves get DIFF0, which is exactly the old Rated behaviour):
+  //   kind 'offset' = rated, around your rating plus `off` (-300, 0 = Normal, +300, +600);
+  //   kind 'tier'   = puzzles from one named tier only, unrated unless `rated`; `miss` = its own misses in a row.
+  //   stats = { tierId: [solved first try, attempted] } over every finished puzzle (not replays), whatever the mode.
+  // lkeys = { puzzleId: 1 | 2 } for ladder puzzles in the trail (1 = unrated practice, 2 = rated; see TR.ladderKey), so Back or a
+  // reload never makes an unrated one rated and a rated one keeps counting its misses on the ladder.
+  const DIFF0 = { kind: 'offset', off: 0, tier: '', rated: false, miss: 0, stats: {} };
+  const defaults = { pmode: 'rated', pthemes: [], review: {}, revDay: { d: '', n: 0 }, revRecent: [], rushBest: 0, rushLast: null, daily: {}, dkeys: {}, missRun: 0, ptips: {}, tipOff: 0, diff: DIFF0, lkeys: {} };
   for (const k in defaults) if (S[k] === undefined || S[k] === null) S[k] = JSON.parse(JSON.stringify(defaults[k]));
+  function normDiff() {
+    const d = S.diff = Object.assign(JSON.parse(JSON.stringify(DIFF0)), S.diff && typeof S.diff === 'object' ? S.diff : {});
+    if (d.kind !== 'tier' || !TR) d.kind = 'offset';
+    if (!TR || !TR.OFFSETS.some((o) => o.off === d.off)) d.off = 0;
+    if (!TR || !TR.byId(d.tier)) d.tier = TR ? TR.tierOf(S.rating).id : '';
+    d.rated = d.rated === true; d.miss = Math.max(0, +d.miss || 0);
+    if (!d.stats || typeof d.stats !== 'object' || Array.isArray(d.stats)) d.stats = {};
+    if (!S.lkeys || typeof S.lkeys !== 'object') S.lkeys = {};
+  }
+  normDiff();
   const save = () => {
     S.seen = [...SEEN]; S.solved = [...SOLVED]; S.missed = [...MISSED]; S.fin = [...FIN];
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
@@ -102,14 +121,15 @@
   let lastMove = null, mark = null, hintSq = [];
   let phase = 'play';      // play | busy | done | shown
   let failed = false, hinted = false, hintLevel = 0;
-  let cur = { mode: 'rated', replay: false, retry: false, daily: null };
+  let cur = { mode: 'rated', replay: false, retry: false, daily: null, ladder: null, unr: false };
   let recorded = false, ratingBefore = 0;
   let deltaTimer = null, loadToken = 0;
   let mode = MODES.includes(S.pmode) && S.pmode !== 'rush' ? S.pmode : 'rated';
   let dailyOff = 0, reviewIdle = false;
   const pset = { n: 0, clean: 0 };
   const rush = { on: false, end: 0, score: 0, strikes: 0, k: 0, ids: new Set(), R: 0, timer: null, recent: [], newBest: false };
-  const unrated = () => cur.replay || cur.mode !== 'rated';
+  // cur.unr: a ladder puzzle played as unrated practice (the Rated tab, but your rating doesn't move)
+  const unrated = () => cur.replay || cur.mode !== 'rated' || cur.unr;
   const dm = () => (PU.progress ? PU.progress.mode : 'full');
 
   const board = new PU.Board($('board'), {
@@ -155,7 +175,12 @@
   }
   const avoidSet = () => new Set(S.trail.slice(-60).concat(P ? [P.id] : []));
   function pickRated() {
-    return pz.pick({ pool: PUZZLES, rating: S.rating, seen: seenFn, avoid: avoidSet(), recent: recentServed(), weak: weakSet(), missRun: S.missRun, rng: Math.random });
+    const o = { pool: PUZZLES, rating: S.rating, seen: seenFn, avoid: avoidSet(), recent: recentServed(), weak: weakSet(), missRun: S.missRun, rng: Math.random };
+    if (!TR) return pz.pick(o);
+    // a tier: only its puzzles; three misses in a row drift to the bottom of the tier (its own miss count)
+    if (S.diff.kind === 'tier') return TR.pickTier(Object.assign(o, { tier: TR.byId(S.diff.tier), missRun: S.diff.miss }));
+    // an offset: centred on your rating plus the offset (Normal is the plain rated pick)
+    return TR.pickOffset(Object.assign(o, { off: S.diff.off }));
   }
   function pickPractice() {
     const n = pz.pickPractice({ pool: PUZZLES, themes: S.pthemes, rating: S.rating, seen: seenFn, avoid: avoidSet(), recent: recentServed(), rng: Math.random });
@@ -186,7 +211,7 @@
     ctx = ctx || { mode };
     ++loadToken;
     P = p; game = new Chess(p.fen); step = 1;
-    cur = { mode: ctx.mode || mode, replay: !!ctx.replay, retry: !!ctx.retry, daily: ctx.daily || null };
+    cur = { mode: ctx.mode || mode, replay: !!ctx.replay, retry: !!ctx.retry, daily: ctx.daily || null, ladder: ctx.ladder || null, unr: !!ctx.unr };
     recorded = false; ratingBefore = S.rating;
     player = p.side;   // the first move is your opponent's; you play the other side
     lastMove = null; mark = null; hintSq = []; board.clearAnno(); board.arrows = [];
@@ -201,7 +226,15 @@
     const theme = cur.mode === 'practice' ? (S.pthemes.find((t) => pz.matches(p, t)) || null) : null;
     $('goalText').textContent = cur.mode === 'rated' || cur.mode === 'rush' ? plainGoal(p) : (theme ? pz.labelOf(theme) + ' · ' : '') + goalOf(p);
     $('pzNum').textContent = cur.mode === 'rush' ? 'Rush #' + rush.k : cur.daily ? 'Daily · ' + prettyDay(cur.daily)
-      : cur.mode === 'practice' && !cur.replay ? 'Practice · ' + p.rating : cur.mode === 'review' && !cur.replay ? 'Review · ' + p.rating : 'Rated ' + p.rating;
+      : cur.mode === 'practice' && !cur.replay ? 'Practice · ' + p.rating : cur.mode === 'review' && !cur.replay ? 'Review · ' + p.rating
+      : cur.unr ? 'Unrated · ' + p.rating : 'Rated ' + p.rating;
+    // every puzzle names its tier (on the Lichess puzzle rating scale)
+    if (TR) {
+      const t = TR.tierOf(p.rating);
+      $('pzTier').hidden = false;
+      $('pzTier').textContent = t.name;
+      $('pzTier').title = t.name + ' level: ' + TR.rangeText(t) + ' on the Lichess puzzle rating scale';
+    }
     setFeedback('neutral', 'Watch your opponent’s move…', '');
     save();
     syncButtons();
@@ -234,12 +267,13 @@
         setFeedback('neutral', 'Review: you missed this one before', opp + (e ? ' Solve it cleanly to space it out further (step ' + (e[0] + 1) + ' of 5).' : ''));
       } else if (cur.mode === 'rush') setFeedback('neutral', 'Your move', opp);
       else if (cur.daily) setFeedback('neutral', 'Daily puzzle · ' + prettyDay(cur.daily), opp + ' Unrated.');
+      else if (cur.unr) setFeedback('neutral', 'Your move', opp + ' ' + TR.tierOf(p.rating).name + ' level, unrated: your rating won’t change.');
       else setFeedback('neutral', 'Your move', opp + newHereTip());
     }
   }
   // a brand-new profile in Rated mode gets one dismissible line (no modal)
   function newHereTip() {
-    if (cur.mode !== 'rated' || cur.replay || S.played > 0 || S.tipOff) return '';
+    if (cur.mode !== 'rated' || cur.replay || cur.unr || S.played > 0 || S.tipOff) return '';
     return '<p class="fb-tip" id="fbTip"><span>New here? Try the Learn tab first, or switch to Practice for unrated puzzles.</span>' +
       '<button type="button" class="linkish" data-tipx="1" aria-label="Dismiss tip">Dismiss</button></p>';
   }
@@ -346,14 +380,21 @@
       const keys = Object.keys(S.daily).sort();
       if (keys.length > 60) keys.slice(0, keys.length - 60).forEach((k) => delete S.daily[k]);
     }
-    if (cur.mode === 'rated' && !cur.replay) S.missRun = clean ? 0 : failed ? S.missRun + 1 : S.missRun;
+    // three misses in a row bring an easier puzzle: the ladder keeps its own count (and stays inside its tier)
+    if (cur.mode === 'rated' && !cur.replay) {
+      TR ? TR.trackMiss(S, cur.ladder, clean, failed) : (S.missRun = clean ? 0 : failed ? S.missRun + 1 : S.missRun);
+    }
+    if (TR && !cur.replay) {
+      const tid = TR.tierOf(P.rating).id, st = S.diff.stats[tid] || (S.diff.stats[tid] = [0, 0]);
+      st[1]++; if (clean) st[0]++;
+    }
     if (cur.mode === 'practice' && !cur.replay) { pset.n++; if (clean) pset.clean++; }
     save();
     let ev = [];
     if (PU.progress) {
       ev = PU.progress.record({
         kind: 'puzzle', id: P.id, rating: P.rating, userRating: ratingBefore, themes: pz.tacticsOf(P.themes),
-        solved: !!solvedOk, clean, hinted, rated: cur.mode === 'rated' && !cur.replay, replay: !!cur.replay, newRating: S.rating
+        solved: !!solvedOk, clean, hinted, rated: !unrated(), replay: !!cur.replay, newRating: S.rating
       });
       toastEvents(ev);
     }
@@ -612,8 +653,11 @@
     // a daily puzzle stays a daily puzzle when you step back or forward onto it
     const dk = S.dkeys[id];
     if (dk && mode === 'daily') { load(p, { mode: 'daily', daily: dk, replay: !!S.daily[dk] }); return; }
-    // stepping back through your history: played puzzles are practice runs; unplayed ones count as normal (unrated outside Rated)
-    load(p, { mode: mode === 'rated' ? 'rated' : 'practice', replay: replayed(id) });
+    // stepping back through your history: played puzzles are practice runs; unplayed ones count as normal (unrated outside
+    // Rated, and a puzzle served as unrated ladder practice stays unrated)
+    // (a rated ladder puzzle keeps its ladder context too, so a miss on it still counts on the ladder, not toward missRun)
+    const lc = TR ? TR.ladderCtx(S.lkeys[id], p.rating) : { ladder: null, unr: false };
+    load(p, { mode: mode === 'rated' ? 'rated' : 'practice', replay: replayed(id), ladder: lc.ladder, unr: lc.unr });
   }
   // fresh = pick a new puzzle for the current mode (ignore the forward history)
   function next(fresh) {
@@ -629,7 +673,10 @@
     const ctx = { mode };
     if (mode === 'rush') { startRush(); return; }
     if (mode === 'review' && reviewIdle && fresh !== true) { reviewIdle = false; setMode('rated'); return; }
-    if (mode === 'rated') n = pickRated();
+    if (mode === 'rated') {
+      n = pickRated();
+      if (n && TR && S.diff.kind === 'tier') { ctx.ladder = S.diff.tier; ctx.unr = !S.diff.rated; }
+    }
     else if (mode === 'practice') n = pickPractice();
     else if (mode === 'review') {
       rollRevDay();
@@ -649,6 +696,12 @@
     // practice can come back to a puzzle you've done (small themes): no XP for that one
     if (mode === 'practice' && replayed(n.id)) ctx.replay = true;
     pushTrail(n.id);
+    const lkey = TR ? TR.ladderKey(ctx) : 0;
+    if (lkey) S.lkeys[n.id] = lkey;
+    if (lkey || Object.keys(S.lkeys).length > 220) {
+      const live = new Set(S.trail);
+      for (const k in S.lkeys) if (!live.has(k)) delete S.lkeys[k];
+    }
     if (ctx.daily) {
       S.dkeys[n.id] = ctx.daily;
       const live = new Set(S.trail);
@@ -664,7 +717,7 @@
     const later2 = Object.keys(S.review).filter(known).map((id) => S.review[id][1]).sort((a, b) => a - b)[0];
     const when = later2 === undefined ? '' : later2 <= today() ? ' More are waiting for tomorrow.' : ' Next one due ' + prettyDay(pz.keyOfNum(later2)) + '.';
     setFeedback('good', capped ? 'That’s ' + pz.REVIEW_CAP + ' reviews for today' : 'Nothing to review right now',
-      '<p>' + (capped ? 'Enough for one day; reviews work best spaced out.' : Object.keys(S.review).length ? 'You’re all caught up.' : 'Puzzles you miss (or solve with a hint) come back here a few days later.') + when + '</p>');
+      '<p>' + (capped ? 'Enough for one day; reviews work best spaced out.' : Object.keys(S.review).filter(known).length ? 'You’re all caught up.' : 'Puzzles you miss (or solve with a hint) come back here a few days later.') + when + '</p>');
     syncButtons(); renderMode();
   }
   function back() {
@@ -728,6 +781,7 @@
   }
   function renderMode() {
     VIEW.dataset.mode = mode;
+    renderDiff();
     document.querySelectorAll('#pzModes button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
     $('modeCard').hidden = mode === 'rated';
     $('practiceBox').hidden = mode !== 'practice';
@@ -753,6 +807,63 @@
       $('dailyInfo').textContent = (key === todayKey() ? 'Today' : prettyDay(key)) + ': ' + (res === 'ok' ? 'solved first try.' : res === 'help' ? 'solved.' : res === 'bad' ? 'missed. Try again tomorrow!' : 'not solved yet.') + ' Next shows earlier days.';
     }
     renderStats();
+  }
+
+  // ---------- difficulty (Rated tab): offsets around your rating, or one named tier ----------
+  let diffOpen = false;
+  const signed = (n) => (n > 0 ? '+' + n : n < 0 ? '−' + Math.abs(n) : '±0');
+  function buildDiff() {
+    if (!TR) return;
+    $('diffOffsets').innerHTML = TR.OFFSETS.map((o) => '<button type="button" class="diff-btn" data-off="' + o.off + '" aria-pressed="false">' +
+      esc(o.name) + '<small>' + (o.off ? signed(o.off) : 'your level') + '</small></button>').join('');
+    $('diffTiers').innerHTML = TR.TIERS.map((t) => '<button type="button" class="diff-btn diff-tier" data-tier="' + esc(t.id) + '" aria-pressed="false">' +
+      '<b>' + esc(t.name) + '</b><small>' + esc(TR.rangeText(t)) + '</small><small class="diff-st" data-st="' + esc(t.id) + '"></small></button>').join('');
+  }
+  function diffSummary() {
+    const d = S.diff;
+    if (d.kind === 'tier') { const t = TR.byId(d.tier); return t.name + ' · ' + TR.rangeText(t) + (d.rated ? '' : ' · unrated'); }
+    const o = TR.OFFSETS.find((x) => x.off === d.off);
+    return o.name + (d.off ? ' (' + signed(d.off) + ')' : '');
+  }
+  function renderDiff() {
+    const card = $('diffCard');
+    if (!TR) { card.hidden = true; return; }
+    card.hidden = mode !== 'rated';
+    if (card.hidden) return;
+    const d = S.diff;
+    $('diffNow').textContent = diffSummary();
+    $('diffToggle').setAttribute('aria-expanded', String(diffOpen));
+    $('diffBody').hidden = !diffOpen;
+    VIEW.dataset.diff = d.kind;
+    document.querySelectorAll('#diffOffsets .diff-btn').forEach((b) => b.setAttribute('aria-pressed', String(d.kind === 'offset' && +b.dataset.off === d.off)));
+    document.querySelectorAll('#diffTiers .diff-btn').forEach((b) => b.setAttribute('aria-pressed', String(d.kind === 'tier' && b.dataset.tier === d.tier)));
+    document.querySelectorAll('#diffTiers .diff-st').forEach((el) => {
+      const st = d.stats[el.dataset.st];
+      el.textContent = st && st[1] ? st[0] + '/' + st[1] + ' first try' : '';
+    });
+    $('diffRatedWrap').hidden = d.kind !== 'tier';
+    $('diffRated').checked = !!d.rated;
+    let info;
+    if (d.kind === 'tier') {
+      const t = TR.byId(d.tier), st = d.stats[t.id];
+      info = '<p><b>' + esc(t.name) + ' (' + esc(TR.rangeText(t)) + ').</b> ' + esc(t.blurb) + '</p>' +
+        '<p class="diff-meta">' + (st && st[1] ? 'You: ' + st[0] + ' of ' + st[1] + ' solved first try. ' : '') +
+        (d.rated ? 'Rated: your rating moves as usual.' : 'Unrated practice: your rating stays ' + S.rating + '.') + ' Three misses in a row bring one from the bottom of this level.</p>';
+    } else {
+      const target = TR.offsetTarget(S.rating, d.off);
+      info = '<p class="diff-meta">Rated. ' + (d.off ? 'Puzzles around ' + target + ' (your ' + S.rating + ' ' + signed(d.off) + (target !== S.rating + d.off ? ', kept within ' + TR.CLAMP[0] + '–' + TR.CLAMP[1] : '') + ').'
+        : 'Puzzles around your rating, ' + S.rating + '.') + ' Three misses in a row bring one easier puzzle.</p>';
+    }
+    $('diffInfo').innerHTML = info;
+  }
+  function setDiff(ch) {
+    const before = JSON.stringify([S.diff.kind, S.diff.off, S.diff.tier]);
+    Object.assign(S.diff, ch);
+    const changed = JSON.stringify([S.diff.kind, S.diff.off, S.diff.tier]) !== before;
+    if (changed && S.diff.kind === 'tier') S.diff.miss = 0;
+    save(); renderDiff();
+    // a new level takes effect at once (like Skip); the rated switch applies from the next puzzle
+    if (changed && mode === 'rated' && !rush.on) next(true);
   }
 
   // ---------- progression panel ----------
@@ -847,6 +958,14 @@
     if (!fits || phase === 'done' || phase === 'shown') next(true);
   });
   $('rushStart').addEventListener('click', () => { if (!rush.on) startRush(); });
+  $('diffToggle').addEventListener('click', () => { diffOpen = !diffOpen; renderDiff(); });
+  $('diffBody').addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('button[data-off],button[data-tier]');
+    if (!b || !TR) return;
+    if (b.dataset.tier !== undefined) { if (TR.byId(b.dataset.tier)) setDiff({ kind: 'tier', tier: b.dataset.tier }); }
+    else if (TR.OFFSETS.some((o) => o.off === +b.dataset.off)) setDiff({ kind: 'offset', off: +b.dataset.off });
+  });
+  $('diffRated').addEventListener('change', (e) => setDiff({ rated: !!e.target.checked }));
   $('dmSwitch').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-dm]'); if (!b || !PU.progress) return;
     PU.progress.mode = b.dataset.dm;
@@ -894,8 +1013,10 @@
       $('resetWrap').innerHTML = '<span class="confirm">Start over at 400? <button class="btn" id="resetYes" type="button">Reset</button><button class="btn" id="resetNo" type="button">Cancel</button></span>';
       $('resetYes').addEventListener('click', () => {
         if (rush.on) endRush('switch');
-        const pcs = S.pieces; S = fresh(); S.pieces = pcs; S.seenV = 1; S.classicV = 1; S.v3 = 1;
+        const pcs = S.pieces, dif = S.diff; S = fresh(); S.pieces = pcs; S.seenV = 1; S.classicV = 1; S.v3 = 1;
         for (const k in defaults) S[k] = JSON.parse(JSON.stringify(defaults[k]));
+        // the difficulty setting survives a reset; its per-tier results don't
+        S.diff = Object.assign(S.diff, { kind: dif.kind, off: dif.off, tier: dif.tier, rated: dif.rated }); normDiff();
         SEEN = new Set(); SOLVED = new Set(); MISSED = new Set(); FIN = new Set(); unseenN = PUZZLES.length;
         mode = 'rated';
         save(); resetUI(); showDelta(0); buildChips(); renderMode(); next(true);
@@ -905,7 +1026,7 @@
   }
   resetUI();
   document.addEventListener('keydown', (e) => {
-    if (e.target.closest && e.target.closest('input,textarea,select')) return;
+    if (e.target.closest && e.target.closest('input,textarea,select,#diffCard')) return;
     if (document.body.dataset.view && document.body.dataset.view !== 'puzzles') return;
     if ((e.key === 'Enter' || e.key === 'ArrowRight') && !$('nextBtn').hidden) { e.preventDefault(); next(); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
@@ -924,6 +1045,8 @@
       setMode('practice', { themes: list });
     },
     rating: () => S.rating,
+    // the difficulty setting: { kind: 'offset' | 'tier', off, tier, rated }
+    difficulty: () => ({ kind: S.diff.kind, off: S.diff.off, tier: S.diff.tier, rated: S.diff.rated }),
     count: () => PUZZLES.length,
     // read-only peek for the headless smoke test (src/tools/puzzle-smoke.js)
     _debug: () => ({ P, step, phase, mode, cur: Object.assign({}, cur), rush: { on: rush.on, score: rush.score, strikes: rush.strikes }, S })
@@ -941,7 +1064,7 @@
   if (mode === 'review' && !dueCount()) mode = S.pmode = 'rated';
   S.pthemes = S.pthemes.filter((t) => countFor(t) > 0);
   if (mode === 'practice' && !S.pthemes.length) S.pthemes = weakestThemes().map(pz.chipOf);
-  buildChips();
+  buildChips(); buildDiff();
   renderStats(); renderMode(); renderProg();
   S.pos = S.trail.length - 1;
   const last = S.trail[S.pos];

@@ -86,6 +86,6 @@ Filters (apply offline in the build script):
 - Moves length: at most 6 solver plies in 400-700, at most 8 up to 1000 (drop veryLong).
 - Drop banned themes (section 4) and puzzles whose only tags are the bad ones.
 - De-duplicate by GameUrl (same game gives several near-identical puzzles): keep at most 1 per game, and at most 1 per OpeningTags sequence per rating decile where possible.
-- Include the full rating span 300-1100 only: nothing above 1100 for a 393 user, plus buffer.
+- Include the full rating span 300-1100 only: nothing above 1100 for a ~400 beginner, plus buffer.
 
 **Size.** The current 21k puzzles is 2.9 MB (about 138 bytes each). Recommended: 12-15k, about 1.7-2.1 MB, stratified so that every (rating 100-point bucket) x (phase) x (top motif) cell has at least 40 puzzles, with 1.5k per 100-point bucket between 400 and 1000 (about 9k) and 3-5k spread across 300-400 and 1000-1200. Compress with a compact format: omit GameUrl (store the 8-char game id plus the colour and ply, or drop it), use a theme-code table (int ids instead of strings), and store UCI moves space-joined. This should be about 90-100 bytes/puzzle, so 15k stays below 1.5 MB. Do not go beyond about 20k; extra puzzles in the same cell add no variety, while they do cost load time and RAM on the shared PC.

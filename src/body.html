@@ -89,12 +89,27 @@
           <div class="turn-text">
             <strong id="turnText">White to move</strong>
             <span id="goalText">Find the best move.</span>
+            <span class="tier-pill" id="pzTier" hidden></span>
           </div>
           <div class="pz-nav">
             <button class="nav-btn" id="prevBtn" type="button" aria-label="Previous puzzle" title="Previous puzzle (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
             <div class="pz-num" id="pzNum">Puzzle</div>
             <button class="nav-btn" id="fwdBtn" type="button" aria-label="Next puzzle" title="Next puzzle (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
           </div>
+        </div>
+      </div>
+
+      <div class="card diff-card" id="diffCard" hidden>
+        <button type="button" class="diff-toggle" id="diffToggle" aria-expanded="false" aria-controls="diffBody">
+          <span class="label">Difficulty</span><span class="diff-now" id="diffNow">Normal</span><span class="diff-chev" aria-hidden="true"></span>
+        </button>
+        <div class="diff-body" id="diffBody" hidden>
+          <div class="diff-sec" id="diffOffLab">Around your rating <span class="mode-note">rated</span></div>
+          <div class="diff-offsets" id="diffOffsets" role="group" aria-labelledby="diffOffLab"></div>
+          <div class="diff-sec" id="diffTierLab">Or pick a level <span class="mode-note">Lichess puzzle rating scale</span></div>
+          <div class="diff-tiers" id="diffTiers" role="group" aria-labelledby="diffTierLab"></div>
+          <div class="diff-info" id="diffInfo" aria-live="polite"></div>
+          <label class="diff-rated" id="diffRatedWrap" hidden><input type="checkbox" id="diffRated"> <span>Count these toward my puzzle rating</span></label>
         </div>
       </div>
 

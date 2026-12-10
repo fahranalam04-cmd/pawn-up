@@ -46,7 +46,7 @@ PU.playFrom({ fen, botId | botRating, you: 'w'|'b', title, goal })  // start a b
 ## M2: puzzles
 
 **Dataset.**
-- Regenerate from `C:\Users\Fahran\projects\pawn-up\data\lichess_db_puzzle.csv.zst`. Stream it frame by frame; don't hold all the decoded text.
+- Regenerate from `data/lichess_db_puzzle.csv.zst` (from https://database.lichess.org/, puzzles section). Stream it frame by frame; don't hold all the decoded text.
 - Target about 15k puzzles, rated 300–2000, weighted to 400–1200 so the user has room to grow.
 - Stratify by 100-point bucket × phase (opening, middlegame, endgame) × motif.
 - Filters:
