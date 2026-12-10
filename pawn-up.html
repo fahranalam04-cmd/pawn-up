@@ -884,6 +884,235 @@ body { margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) { #view-puzzles .diff-chev { transition: none; } }
 
+/* path.css: the Puzzles home screen (the puzzle path) and its map. The map is drawn by src/path.map.js; every colour it
+   uses is a variable here, dusk tones in the dark theme and daylight in the light one. Tokens from style.css. */
+:root {
+  --pm-sky: #1f2b27; --pm-edge: rgba(255, 255, 255, .1); --pm-sh: rgba(0, 0, 0, .24);
+  --pm-g0: #3e5d35; --pm-g1: #3a5a37; --pm-g2: #2f4d34; --pm-g3: #4a5d36; --pm-g4: #365a47; --pm-g5: #535a45; --pm-g6: #4c5359; --pm-g7: #8f9ca6;
+  --pm-leaf: #5d9445; --pm-leaf-d: #3d6b33; --pm-leaf-l: #93c86a; --pm-trunk: #6b4f36; --pm-fruit: #e0794f;
+  --pm-pine: #3d7048; --pm-pine-d: #29513a; --pm-hill: #557a3f; --pm-hill-d: #3f5f30; --pm-hill-l: rgba(255, 255, 255, .16);
+  --pm-rock: #8d918a; --pm-rock-d: #61655f; --pm-rock-l: #b9bcb3; --pm-mt: #6f7985; --pm-mt-d: #4f5864; --pm-snow: #e9eff3; --pm-snow-d: #b8c4cc;
+  --pm-water: #3c7d98; --pm-water-l: #8cc4d6; --pm-bank: #5f6346; --pm-fl: #f0c24b; --pm-fl2: #e88a78;
+  --pm-trail: #8a7553; --pm-trail-e: #5c4c35; --pm-trail-l: #c9b48a;
+  --pm-st: #ebecd0; --pm-st-side: #a3a683; --pm-st-edge: #ffffff; --pm-ink: #3c4a33;
+  --pm-done: #81b64c; --pm-done-d: #4e7a32; --pm-done-l: #c2e894;
+  --pm-lock: #7d847e; --pm-lock-d: #555b56; --pm-lock-ink: #343935; --pm-fog: rgba(18, 22, 20, .46);
+  --pm-ribbon: #3f6a37; --pm-ribbon-d: #2c4d27; --pm-ribbon-dd: #1d331a; --pm-ribbon-l: rgba(255, 255, 255, .22); --pm-ribbon-x: #5b615c; --pm-ribbon-xd: #434844;
+  --pm-pawn: #f7f5ee; --pm-pawn-d: #d5cfc1; --pm-pawn-ink: #23211d; --pm-pole: #d9d5c8; --pm-gem: #e6b54a; --pm-gem-d: #b9822b;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --pm-sky: #dcecee; --pm-edge: rgba(255, 255, 255, .55); --pm-sh: rgba(40, 50, 30, .2);
+    --pm-g0: #a9d07c; --pm-g1: #9fcb7e; --pm-g2: #86b874; --pm-g3: #b9cd82; --pm-g4: #9fcfa6; --pm-g5: #c7c2a2; --pm-g6: #b3bac2; --pm-g7: #eef3f6;
+    --pm-leaf: #5e9c45; --pm-leaf-d: #457a33; --pm-leaf-l: #a6da7e; --pm-trunk: #8a6646; --pm-fruit: #e26a3f;
+    --pm-pine: #3f7d4d; --pm-pine-d: #2c5e3a; --pm-hill: #8dbb62; --pm-hill-d: #6d9b48; --pm-hill-l: rgba(255, 255, 255, .45);
+    --pm-rock: #a9aca4; --pm-rock-d: #7d8079; --pm-rock-l: #dcdfd7; --pm-mt: #8a96a3; --pm-mt-d: #6a7684; --pm-snow: #ffffff; --pm-snow-d: #cdd8df;
+    --pm-water: #5aa6c4; --pm-water-l: #d2eef6; --pm-bank: #b8a678;
+    --pm-trail: #dcc493; --pm-trail-e: #ad9262; --pm-trail-l: #f6ead0;
+    --pm-st: #f7f7e6; --pm-st-side: #bfc19c; --pm-ink: #3c4a33;
+    --pm-done: #74ab40; --pm-done-d: #4d7a30;
+    --pm-lock: #a7ada8; --pm-lock-d: #858b86; --pm-lock-ink: #4c524d; --pm-fog: rgba(241, 242, 236, .55);
+    --pm-ribbon: #4f8a3f; --pm-ribbon-d: #3a6a2e; --pm-ribbon-dd: #274a1f; --pm-ribbon-x: #8e958f; --pm-ribbon-xd: #737a74;
+    --pm-pole: #8f8a7c;
+  }
+}
+:root[data-theme="light"] {
+  --pm-sky: #dcecee; --pm-edge: rgba(255, 255, 255, .55); --pm-sh: rgba(40, 50, 30, .2);
+  --pm-g0: #a9d07c; --pm-g1: #9fcb7e; --pm-g2: #86b874; --pm-g3: #b9cd82; --pm-g4: #9fcfa6; --pm-g5: #c7c2a2; --pm-g6: #b3bac2; --pm-g7: #eef3f6;
+  --pm-leaf: #5e9c45; --pm-leaf-d: #457a33; --pm-leaf-l: #a6da7e; --pm-trunk: #8a6646; --pm-fruit: #e26a3f;
+  --pm-pine: #3f7d4d; --pm-pine-d: #2c5e3a; --pm-hill: #8dbb62; --pm-hill-d: #6d9b48; --pm-hill-l: rgba(255, 255, 255, .45);
+  --pm-rock: #a9aca4; --pm-rock-d: #7d8079; --pm-rock-l: #dcdfd7; --pm-mt: #8a96a3; --pm-mt-d: #6a7684; --pm-snow: #ffffff; --pm-snow-d: #cdd8df;
+  --pm-water: #5aa6c4; --pm-water-l: #d2eef6; --pm-bank: #b8a678;
+  --pm-trail: #dcc493; --pm-trail-e: #ad9262; --pm-trail-l: #f6ead0;
+  --pm-st: #f7f7e6; --pm-st-side: #bfc19c; --pm-ink: #3c4a33;
+  --pm-done: #74ab40; --pm-done-d: #4d7a30;
+  --pm-lock: #a7ada8; --pm-lock-d: #858b86; --pm-lock-ink: #4c524d; --pm-fog: rgba(241, 242, 236, .55);
+  --pm-ribbon: #4f8a3f; --pm-ribbon-d: #3a6a2e; --pm-ribbon-dd: #274a1f; --pm-ribbon-x: #8e958f; --pm-ribbon-xd: #737a74;
+  --pm-pole: #8f8a7c;
+}
+
+/* ---------- which screen: the map (home) or the board ---------- */
+#view-puzzles[data-screen="home"] .board-col > :not(.path-home),
+#view-puzzles[data-screen="home"] .panel > .turn-card,
+#view-puzzles[data-screen="home"] .panel > .diff-card,
+#view-puzzles[data-screen="home"] .panel > .mode-card,
+#view-puzzles[data-screen="home"] .panel > .feedback,
+#view-puzzles[data-screen="home"] .panel > .actions { display: none !important; }
+
+#view-puzzles .path-home { width: min(100%, 560px); display: flex; flex-direction: column; gap: 10px; }
+#view-puzzles .ph-stats {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 16px; align-items: center;
+  padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+}
+#view-puzzles .ph-pts, #view-puzzles .ph-streak { display: flex; align-items: center; gap: 7px; }
+#view-puzzles .ph-pts span, #view-puzzles .ph-streak span { display: flex; flex-direction: column; line-height: 1.05; }
+#view-puzzles .ph-pts b, #view-puzzles .ph-streak b { font-family: var(--f-display); font-weight: 800; font-size: 22px; font-variant-numeric: tabular-nums; }
+#view-puzzles .ph-stats small { font-size: 11px; color: var(--muted); }
+#view-puzzles .ph-pts svg { width: 28px; height: 28px; flex: none; }
+#view-puzzles .ph-gem { fill: var(--pm-gem); } #view-puzzles .ph-gem-d { fill: var(--pm-gem-d); }
+#view-puzzles .ph-gem-l { fill: none; stroke: #fff6d6; stroke-width: 1.4; stroke-linecap: round; }
+#view-puzzles .ph-streak svg { width: 26px; height: 26px; flex: none; fill: var(--pu-warn, #e3a13b); stroke: var(--pu-warn, #e3a13b); }
+#view-puzzles .ph-stop { min-width: 0; }
+#view-puzzles .ph-stop-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; margin-bottom: 5px; }
+#view-puzzles .ph-stop-top b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-puzzles .ph-stop-top small { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#view-puzzles .ph-bar { height: 10px; border-radius: 999px; background: var(--panel-2); overflow: hidden; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .18); }
+#view-puzzles .ph-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); box-shadow: inset 0 -2px 0 var(--accent-shadow); transition: width .4s; }
+
+/* the coach's tip */
+#view-puzzles .ph-coach { display: flex; align-items: center; gap: 10px; }
+#view-puzzles .ph-av { width: 42px; height: 42px; flex: none; border-radius: 10px; overflow: hidden; }
+#view-puzzles .ph-av svg { display: block; width: 100%; height: 100%; }
+#view-puzzles .ph-bubble {
+  position: relative; flex: 1; min-width: 0; margin: 0; padding: 7px 12px; font-size: 14px; line-height: 1.35;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+}
+#view-puzzles .ph-bubble::before {
+  content: ""; position: absolute; left: -7px; top: 50%; width: 12px; height: 12px; margin-top: -6px;
+  background: var(--panel); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: rotate(45deg);
+}
+#view-puzzles .ph-av[hidden] + .ph-bubble::before { display: none; }
+
+/* the map: its own scroll area */
+#view-puzzles .ph-map {
+  position: relative; height: clamp(340px, 56vh, 620px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  border-radius: 18px; border: 1px solid var(--line); background: var(--pm-g0); -webkit-overflow-scrolling: touch; scrollbar-width: thin;
+}
+@media (min-width: 881px) { #view-puzzles .ph-map { height: clamp(420px, calc(100vh - 380px), 760px); } }
+#view-puzzles .pm-canvas { position: relative; width: 100%; }
+#view-puzzles .pm-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#view-puzzles .pm-list { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
+#view-puzzles .pm-list li { position: absolute; width: 0; height: 0; }
+#view-puzzles .pm-btn {
+  position: absolute; left: -33px; top: -25px; width: 66px; height: 50px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+#view-puzzles .pm-btn:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; box-shadow: 0 0 0 6px var(--accent); }
+#view-puzzles .pm-btn.is-locked { cursor: default; }
+#view-puzzles .ph-offer { padding: 12px 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; }
+#view-puzzles .ph-offer p { margin: 0 0 10px; font-size: 14px; }
+#view-puzzles .ph-offer-row { display: flex; gap: 8px; }
+#view-puzzles .ph-offer-row .btn { flex: 1; min-height: 44px; }
+#view-puzzles .ph-note { margin: 0; font-size: 14px; color: var(--muted); }
+#view-puzzles .ph-note:empty { display: none; }
+#view-puzzles .ph-go {
+  width: 100%; min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  border-radius: 14px; box-shadow: 0 4px 0 var(--accent-shadow); font-family: var(--f-display); font-weight: 800; font-size: 20px; line-height: 1.1;
+}
+#view-puzzles .ph-go small { font-family: var(--f-body); font-weight: 400; font-size: 13px; opacity: .92; }
+#view-puzzles .ph-go:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--accent-shadow); }
+#view-puzzles .ph-modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+#view-puzzles .ph-modes button {
+  min-height: 52px; min-width: 0; padding: 4px 2px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.15;
+}
+#view-puzzles .ph-modes button:hover { background: var(--panel-2); }
+#view-puzzles .ph-modes b { font-size: 14px; white-space: nowrap; }
+#view-puzzles .ph-modes small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 400px) { #view-puzzles .ph-modes b { font-size: 12.5px; } #view-puzzles .ph-stats { gap: 12px; padding: 10px 12px; } }
+#view-puzzles[data-dm="zen"] .ph-pts, #view-puzzles[data-dm="zen"] .ph-streak { display: none; }
+#view-puzzles[data-dm="zen"] .ph-stats { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- on the board: the bar for a path stop, and the Map button in the mode bar ---------- */
+#view-puzzles .pz-pathbar {
+  width: min(100%, var(--bsz)); display: flex; align-items: center; gap: 10px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+}
+#view-puzzles .pb-back {
+  min-height: 40px; min-width: 44px; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 8px; border: 0; border-radius: 9px;
+  background: var(--panel-2); font-weight: 700; font-size: 14px; cursor: pointer;
+}
+#view-puzzles .pb-back svg { width: 18px; height: 18px; }
+#view-puzzles .pb-back:hover { background: var(--line); }
+#view-puzzles .pb-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+#view-puzzles .pb-txt b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-puzzles .pb-txt span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-puzzles .pb-dots { display: flex; gap: 4px; padding-right: 8px; flex: none; }
+#view-puzzles .pb-dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); }
+#view-puzzles .pb-dots i.ok { background: var(--good); border-color: var(--good); }
+#view-puzzles .pb-dots i.miss { background: var(--bad); border-color: var(--bad); }
+#view-puzzles .pb-dots i.now { border: 2px solid var(--accent); }
+@media (max-width: 400px) { #view-puzzles .pb-dots { gap: 3px; padding-right: 4px; } #view-puzzles .pb-dots i { width: 8px; height: 8px; } }
+#view-puzzles .pz-modes { grid-template-columns: auto repeat(5, 1fr); }
+#view-puzzles .pz-modes .pz-map { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 9px; }
+#view-puzzles .pz-modes .pz-map svg { width: 18px; height: 18px; flex: none; }
+@media (max-width: 560px) { #view-puzzles .pz-modes .pz-map span { display: none; } #view-puzzles .pz-modes .pz-map { padding: 7px 6px; } }
+
+/* the stop's result, inside the feedback card */
+#view-puzzles .path-result { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: var(--good-bg); border: 1px solid var(--accent); }
+#view-puzzles .path-result.no { background: var(--bad-bg); border-color: var(--bad); }
+#view-puzzles .path-result b { display: block; font-family: var(--f-display); font-size: 19px; font-weight: 800; }
+#view-puzzles .path-result p { margin: 6px 0 0; font-size: 14px; }
+#view-puzzles .path-result .pr-n { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+#view-puzzles .path-result .btn { width: 100%; margin-top: 10px; min-height: 46px; }
+
+/* ---------- the map's drawing (classes from path.map.js). No .pm-svg prefix: selectors cannot reach into <use> copies through an outside ancestor ---------- */
+.pm-sky { fill: var(--pm-sky); }
+.pm-sh { fill: var(--pm-sh); }
+.pm-meadow .pm-ground { fill: var(--pm-g0); } .pm-orchard .pm-ground { fill: var(--pm-g1); }
+.pm-forest .pm-ground { fill: var(--pm-g2); } .pm-hills .pm-ground { fill: var(--pm-g3); }
+.pm-valley .pm-ground { fill: var(--pm-g4); } .pm-foothills .pm-ground { fill: var(--pm-g5); }
+.pm-mountains .pm-ground { fill: var(--pm-g6); } .pm-summit .pm-ground { fill: var(--pm-g7); }
+.pm-ground-l { fill: none; stroke: var(--pm-edge); stroke-width: 3; }
+.pm-trunk { fill: var(--pm-trunk); }
+.pm-leaf { fill: var(--pm-leaf); } .pm-leaf-d { fill: var(--pm-leaf-d); }
+.pm-leaf-l, .pm-rock-l, .pm-hill-l { fill: none; stroke-width: 2.2; stroke-linecap: round; }
+.pm-leaf-l { stroke: var(--pm-leaf-l); } .pm-rock-l { stroke: var(--pm-rock-l); } .pm-hill-l { stroke: var(--pm-hill-l); }
+.pm-fr { fill: var(--pm-fruit); }
+.pm-pine { fill: var(--pm-pine); } .pm-pine-d { fill: var(--pm-pine-d); }
+.pm-snow { fill: var(--pm-snow); } .pm-drift-d { fill: var(--pm-snow-d); }
+.pm-stem { fill: none; stroke: var(--pm-leaf-d); stroke-width: 1.6; stroke-linecap: round; }
+.pm-fl { fill: var(--pm-fl); } .pm-fl2 { fill: var(--pm-fl2); } .pm-fl-c { fill: #fff6d8; }
+.pm-grass { fill: var(--pm-leaf-d); }
+.pm-rock { fill: var(--pm-rock); } .pm-rock-d { fill: var(--pm-rock-d); }
+.pm-mt, .pm-far { fill: var(--pm-mt); } .pm-mt-d, .pm-far-d { fill: var(--pm-mt-d); }
+.pm-hill { fill: var(--pm-hill); } .pm-hill-d { fill: var(--pm-hill-d); }
+.pm-bank { fill: none; stroke: var(--pm-bank); stroke-width: 46; stroke-linecap: round; }
+.pm-water { fill: none; stroke: var(--pm-water); stroke-width: 36; stroke-linecap: round; }
+.pm-ripple { fill: none; stroke: var(--pm-water-l); stroke-width: 2; stroke-dasharray: 10 22; stroke-linecap: round; }
+/* scenery up high is cooler and darker */
+.dz2 { --pm-leaf: var(--pm-pine); --pm-leaf-d: var(--pm-pine-d); }
+.dz7 { --pm-pine: #4a7a6c; --pm-pine-d: #33584e; }
+.pm-trail-e, .pm-trail, .pm-trail-c { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pm-trail-e { stroke: var(--pm-trail-e); stroke-width: 28; }
+.pm-trail { stroke: var(--pm-trail); stroke-width: 22; }
+.pm-trail-c { stroke: var(--pm-trail-l); stroke-width: 2.4; stroke-dasharray: 1 14; }
+.pm-fog { fill: var(--pm-fog); display: none; } .pm-fog.on { display: inline; }
+/* stones */
+.st-side { fill: var(--pm-st-side); } .st-top { fill: var(--pm-st); }
+.st-edge { fill: none; stroke: var(--pm-st-edge); stroke-width: 2.4; stroke-linecap: round; }
+.st-num { font-family: var(--f-display); font-weight: 800; font-size: 17px; text-anchor: middle; fill: var(--pm-ink); }
+.st-ok, .st-lk, .st-ring { display: none; }
+.st-check { fill: none; stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.st-lock { fill: none; stroke: var(--pm-lock-ink); stroke-width: 1.8; } .st-lockb { fill: var(--pm-lock-ink); }
+.st-ring { fill: none; stroke: var(--accent); stroke-width: 3; }
+.is-done { --pm-st: var(--pm-done); --pm-st-side: var(--pm-done-d); --pm-st-edge: var(--pm-done-l); }
+.is-done .st-ok { display: inline; } .is-done .st-num { display: none; }
+.is-locked, .is-jump { --pm-st: var(--pm-lock); --pm-st-side: var(--pm-lock-d); --pm-st-edge: rgba(255, 255, 255, .35); --pm-ink: var(--pm-lock-ink); }
+.is-locked .st-lk, .is-jump .st-lk { display: inline; }
+.is-current .st-ring { display: inline; } .is-current .st-num { display: none; }
+.is-jump .st-ring { display: inline; stroke: var(--pm-fl); stroke-dasharray: 5 6; }
+/* zone banners */
+.bn-main { fill: var(--pm-ribbon); } .bn-tail { fill: var(--pm-ribbon-d); } .bn-fold { fill: var(--pm-ribbon-dd); }
+.bn-light { fill: none; stroke: var(--pm-ribbon-l); stroke-width: 1.6; stroke-linecap: round; }
+.bn-t { font-family: var(--f-display); font-weight: 800; font-size: 13px; letter-spacing: .08em; text-anchor: middle; fill: #fbf8ea; }
+.bn-r { font-family: var(--f-body); font-weight: 700; font-size: 9px; text-anchor: middle; fill: rgba(251, 248, 234, .82); }
+.pm-banner { --pm-lock-ink: #fbf8ea; }
+.pm-banner .bn-lk { display: none; }
+.pm-banner.is-locked { --pm-ribbon: var(--pm-ribbon-x); --pm-ribbon-d: var(--pm-ribbon-xd); }
+.pm-banner.is-locked .bn-lk { display: inline; }
+/* the pawn and the summit flag */
+.pm-pawn { pointer-events: none; }
+.pw-b { fill: var(--pm-pawn); stroke: var(--pm-pawn-ink); stroke-width: 1.5; stroke-linejoin: round; }
+.pw-d { fill: var(--pm-pawn-d); }
+.pw-l { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; }
+.pm-pole { fill: none; stroke: var(--pm-pole); stroke-width: 3; stroke-linecap: round; }
+.pm-pennant { fill: var(--accent); } .pm-pennant-d { fill: var(--accent-shadow); } .pm-knob { fill: var(--pm-fl); }
+@media (prefers-reduced-motion: reduce) { #view-puzzles .ph-bar i { transition: none; } }
+.pm-stars { fill: var(--pm-star, rgba(255, 255, 255, .45)); }
+:root[data-theme="light"] .pm-stars { display: none; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .pm-stars { display: none; } }
+
 /* progress.css: level bar, daily goal ring, streak, rating sparkline, theme mastery grid and toasts (tokens from style.css) */
 :root { --pu-warn: #e3a13b; }
 #view-puzzles .prog-card { padding: 12px 14px; }
@@ -1315,7 +1544,49 @@ label.btn { cursor: pointer; }
 
   <main class="app" id="view-puzzles" data-view="puzzles" data-dm="full" data-mode="rated">
     <section class="board-col" aria-label="Puzzle board">
+      <!-- the puzzle path: the Puzzles home screen (src/path.js, src/path.map.js, src/path.css) -->
+      <div class="path-home" id="pathHome" hidden>
+        <h2 class="sr-only" id="pathHead">Puzzle path</h2>
+        <div class="ph-stats">
+          <div class="ph-pts" title="Points: all the XP you have earned">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="ph-gem" d="M12 2.5l8.5 6.2-3.2 10.1H6.7L3.5 8.7z"/><path class="ph-gem-d" d="M12 2.5l8.5 6.2-3.2 10.1H12z"/><path class="ph-gem-l" d="M6.2 8.6 12 4.6"/></svg>
+            <span><b id="phXp">0</b><small>points</small></span>
+          </div>
+          <div class="ph-streak" title="Days in a row you reached your daily goal">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 3.5 5 5.6 5 10.2A5 5 0 0 1 12 17a5 5 0 0 1-5-4.8c0-2 1-3.4 2.2-4.4.1 1.6.9 2.6 1.8 3 0-3.4 0-6.3 1-8.8z"/><path d="M7 19.5h10" stroke-width="2" stroke-linecap="round"/></svg>
+            <span><b id="phStreak">0</b><small id="phStreakSub">day streak</small></span>
+          </div>
+          <div class="ph-stop">
+            <div class="ph-stop-top"><b id="phStopName">Stop 1</b><small id="phStopTxt">0/8</small></div>
+            <div class="ph-bar" role="progressbar" id="phBar" aria-valuemin="0" aria-valuemax="8" aria-valuenow="0" aria-labelledby="phStopName"><i id="phBarFill"></i></div>
+          </div>
+        </div>
+        <div class="ph-coach" id="phCoach" aria-live="off">
+          <span class="ph-av" id="phAv" aria-hidden="true"></span>
+          <p class="ph-bubble"><b id="phCoachName">Coach Ada</b> <span id="phTip"></span></p>
+        </div>
+        <div class="ph-map" id="pathMap" role="region" aria-label="Puzzle path map: stops from Starter at the bottom to Super-GM at the top"></div>
+        <div class="ph-offer" id="pathOffer" hidden role="group" aria-labelledby="pathOfferText">
+          <p id="pathOfferText"></p>
+          <div class="ph-offer-row"><button type="button" class="btn primary" id="pathJumpYes">Jump ahead</button><button type="button" class="btn" id="pathJumpNo">Not now</button></div>
+        </div>
+        <p class="ph-note" id="pathNote" role="status" aria-live="polite"></p>
+        <button type="button" class="btn primary ph-go" id="pathGo"><span class="ph-go-t">Solve Puzzles</span><small id="pathGoSub"></small></button>
+        <div class="ph-modes" id="homeModes" role="group" aria-label="Other puzzle modes">
+          <button type="button" data-mode="rated" title="Rated puzzles picked for you. Your rating moves."><b>Rated</b><small id="hmRated">rating</small></button>
+          <button type="button" data-mode="practice" title="Pick themes to practise. Unrated."><b>Practice</b><small>themes</small></button>
+          <button type="button" data-mode="review" title="Puzzles you missed, spaced out over days"><b>Review<span class="pz-badge" id="dueBadge2" hidden>0</span></b><small>misses</small></button>
+          <button type="button" data-mode="rush" title="3 minutes, 3 strikes. Unrated."><b>Rush</b><small>3 min</small></button>
+          <button type="button" data-mode="daily" title="One puzzle a day, the same for everyone"><b>Daily</b><small>today</small></button>
+        </div>
+      </div>
+      <div class="pz-pathbar" id="pathBar" hidden>
+        <button type="button" class="pb-back" id="pathBack" aria-label="Back to the puzzle path map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>Map</button>
+        <div class="pb-txt"><b id="pathBarZone">Starter</b><span id="pathBarStop">Stop 1 · 1/8</span></div>
+        <span class="pb-dots" id="pathDots" aria-hidden="true"></span>
+      </div>
       <div class="pz-modes" id="pzModes" role="group" aria-label="Puzzle mode">
+        <button type="button" class="pz-map" data-home="1" aria-label="Puzzle path map" title="Back to the puzzle path"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg><span>Map</span></button>
         <button type="button" data-mode="rated" aria-pressed="true" title="Rated puzzles picked for you. Your rating moves.">Rated</button>
         <button type="button" data-mode="practice" aria-pressed="false" title="Pick themes to practise. Unrated.">Practice</button>
         <button type="button" data-mode="review" aria-pressed="false" title="Puzzles you missed, spaced out over days">Review<span class="pz-badge" id="dueBadge" hidden>0</span></button>
@@ -4497,6 +4768,504 @@ label.btn { cursor: pointer; }
 
   return { TIERS, OFFSETS, CLAMP, HIGH, HIGH_MIX, byId, bandOf, tierOf, offsetById, offsetTarget, rangeText, pickOffset, poolOf, pickTier, ladderKey, ladderCtx, trackMiss };
 });
+// The puzzle path, no DOM: a trail of stops through the eight tiers (src/tiers.json), each stop a set of 8 unrated puzzles.
+// Zones are the tiers (Starter at the bottom, Super-GM at the summit); a zone's stops step up through its rating band by
+// cutting the tier's pool into equal-count slices (sorted by rating, then id), so stop 1 sits at the tier's floor and the
+// last stop at its ceiling, and no two stops share a puzzle. Clear a stop with 6 of 8 solved first try (a hint, a wrong
+// move, the solution or a skip is a miss); a failed stop is retried with a fresh set. No puzzle repeats within the path.
+// Node require()s this file (src/tools/path-test.js); in the page it sets PU.path and uses PU.pz and PU.tiers.
+(function (root, factory) {
+  const node = typeof module === 'object' && module.exports;
+  const api = factory(node ? require('./puzzle.head.js') : root.PU.pz, node ? require('./tiers.js') : root.PU.tiers);
+  if (node) module.exports = api;
+  else { root.PU = root.PU || {}; root.PU.path = api; }
+})(typeof self !== 'undefined' ? self : this, function (pz, TR) {
+  'use strict';
+  const SET = 8, NEED = 6;
+  const TIERS = (TR && TR.TIERS) || [];
+  // 10 stops per zone; Super-GM has only ~400 puzzles, so 8 stops of ~50 (about 6 fresh sets per stop before it runs dry)
+  const STOPS = TIERS.map((t, i) => (i === TIERS.length - 1 ? 8 : 10));
+  const ZONES = TIERS.map((t, i) => ({ id: t.id, name: t.name, tier: t, stops: STOPS[i] }));
+  // global stop numbers (1-based) start here for each zone
+  const FIRST = [];
+  ZONES.reduce((n, z, i) => { FIRST[i] = n; return n + z.stops; }, 0);
+  const TOTAL = STOPS.reduce((s, n) => s + n, 0);
+  const num = (z, s) => FIRST[z] + s + 1;
+  const key = (z, s) => z + '.' + s;
+  const valid = (z, s) => Number.isInteger(z) && Number.isInteger(s) && z >= 0 && z < ZONES.length && s >= 0 && s < ZONES[z].stops;
+  // the stop after (z, s) in path order, or null at the summit
+  const after = (z, s) => (s + 1 < ZONES[z].stops ? [z, s + 1] : z + 1 < ZONES.length ? [z + 1, 0] : null);
+
+  // ---------- stop slices (cached per pool) ----------
+  const cache = new Map();
+  function slices(pool, z) {
+    let c = cache.get(pool);
+    if (!c) cache.set(pool, (c = []));
+    if (!c[z]) {
+      const list = TR.poolOf(pool, ZONES[z].tier).list.slice().sort((a, b) => a.rating - b.rating || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const N = ZONES[z].stops, n = list.length;
+      c[z] = [];
+      for (let s = 0; s < N; s++) {
+        const part = list.slice(Math.floor(s * n / N), Math.floor((s + 1) * n / N));
+        const lo = part.length ? part[0].rating : 0, hi = part.length ? part[part.length - 1].rating : 0;
+        c[z].push({ z, s, list: part, lo, hi, mid: Math.round((lo + hi) / 2), ids: new Set(part.map((p) => p.id)) });
+      }
+    }
+    return c[z];
+  }
+  const slice = (pool, z, s) => slices(pool, z)[s];
+
+  // ---------- state ----------
+  // { v, base, at:[z,s], open:[zone...], done:{ 'z.s': best first-try count }, used:[ids], cur, last, anim }
+  //   base: the zone you started in (zones below it are open to replay, any stop); open: zones you can play in
+  //   cur: the set in progress { z, s, ids:[8], res:[1|0 per finished puzzle], miss: index already counted as a miss or -1, xp, jump }
+  //   last: the last finished stop { z, s, ok, n, xp, from:[z,s], to:[z,s], res }; anim: the map should walk the pawn from -> to once
+  function startZone(rating) { const t = TR.tierOf(typeof rating === 'number' && isFinite(rating) ? rating : 400); return Math.max(0, TIERS.findIndex((x) => x.id === t.id)); }
+  function fresh(rating) {
+    const b = startZone(rating);
+    return { v: 1, base: b, at: [b, 0], open: Array.from({ length: b + 1 }, (_, i) => i), done: {}, used: [], cur: null, last: null, anim: false };
+  }
+  const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  const pair = (a) => Array.isArray(a) && valid(a[0], a[1]);
+  /** Repair a saved path field by field (a missing or broken one gets the default for this rating); known(id) drops ids the pool no longer has. */
+  function norm(st, rating, known) {
+    const F = fresh(rating);
+    if (!isObj(st)) return F;
+    const out = { v: 1 };
+    out.base = Number.isInteger(st.base) && st.base >= 0 && st.base < ZONES.length ? st.base : F.base;
+    out.open = Array.isArray(st.open) ? [...new Set(st.open.filter((z) => Number.isInteger(z) && z >= 0 && z < ZONES.length))].sort((a, b) => a - b) : [];
+    for (let z = 0; z <= out.base; z++) if (!out.open.includes(z)) out.open.push(z);
+    out.open.sort((a, b) => a - b);
+    out.done = {};
+    if (isObj(st.done)) for (const k in st.done) { const [z, s] = k.split('.').map(Number); if (valid(z, s)) out.done[k] = Math.max(0, Math.min(SET, +st.done[k] || 0)); }
+    const kn = known || (() => true);
+    out.used = Array.isArray(st.used) ? [...new Set(st.used.filter((id) => typeof id === 'string' && kn(id)))] : [];
+    out.at = pair(st.at) ? [st.at[0], st.at[1]] : F.at;
+    const c = st.cur;
+    out.cur = null;
+    if (isObj(c) && valid(c.z, c.s) && Array.isArray(c.ids) && c.ids.length === SET && c.ids.every((id) => typeof id === 'string' && kn(id)) && Array.isArray(c.res) && c.res.length < SET) {
+      out.cur = { z: c.z, s: c.s, ids: c.ids.slice(), res: c.res.map((x) => (x === 1 || x === true ? 1 : 0)), miss: Number.isInteger(c.miss) ? c.miss : -1, xp: Math.max(0, +c.xp || 0), jump: !!c.jump };
+      c.ids.forEach((id) => { if (!out.used.includes(id)) out.used.push(id); });
+    }
+    out.last = isObj(st.last) && valid(st.last.z, st.last.s) ? { z: st.last.z, s: st.last.s, ok: !!st.last.ok, n: +st.last.n || 0, xp: +st.last.xp || 0, from: pair(st.last.from) ? st.last.from.slice() : [st.last.z, st.last.s], to: pair(st.last.to) ? st.last.to.slice() : [st.last.z, st.last.s], res: Array.isArray(st.last.res) ? st.last.res.slice(0, SET).map((x) => (x === 1 || x === true ? 1 : 0)) : [] } : null;
+    out.anim = !!st.anim && !!out.last;
+    return out;
+  }
+
+  // ---------- what you can play ----------
+  const isDone = (st, z, s) => st.done[key(z, s)] !== undefined;
+  /** Playable without a jump: the zone is open and (it's below your start zone, or it's the zone's first stop, or the stop before is cleared). */
+  function isOpen(st, z, s) {
+    if (!valid(z, s) || !st.open.includes(z)) return false;
+    return z < st.base || s === 0 || isDone(st, z, s - 1) || isDone(st, z, s);
+  }
+  /** A locked zone's first stop: you may try it, and clearing it opens the zone. */
+  const canJump = (st, z, s) => valid(z, s) && s === 0 && !st.open.includes(z);
+  /** 'done' | 'current' | 'open' | 'jump' | 'locked' (the pawn's stop is 'current' whatever else it is). */
+  function status(st, z, s) {
+    if (st.at[0] === z && st.at[1] === s) return 'current';
+    if (isDone(st, z, s)) return 'done';
+    if (isOpen(st, z, s)) return 'open';
+    return canJump(st, z, s) ? 'jump' : 'locked';
+  }
+  /** Move the pawn to a stop you may play (or try as a jump). Returns false if it is locked. */
+  function select(st, z, s) {
+    if (!isOpen(st, z, s) && !canJump(st, z, s)) return false;
+    st.at = [z, s];
+    return true;
+  }
+
+  // ---------- drawing a set ----------
+  /**
+   * Eight puzzles for stop (z, s) from its slice, never one used anywhere in the path before. Uses the variety picker
+   * (pz.pick: phase/motif mix and cooldowns; above 1500 only the phase mix, as the tier ladder does) and prefers puzzles
+   * you haven't seen. A slice that runs dry tops up from the nearest unused puzzles of the same tier; only a tier with
+   * fewer than 8 unused puzzles left reuses the stop's own puzzles, the ones used longest ago first.
+   * o: { pool, seen(id), rng, weak } -> array of 8 puzzles (fewer only if the tier itself has fewer than 8)
+   */
+  function draw(st, z, s, o) {
+    const sl = slice(o.pool, z, s);
+    const used = new Set(st.used), picked = [], ids = new Set();
+    const avoid = () => new Set([...used, ...ids]);
+    const mix = sl.mid >= TR.HIGH ? TR.HIGH_MIX : undefined;
+    const base = { rating: sl.mid, windows: [[-1e9, 1e9]], minPool: 1, seen: o.seen, rng: o.rng || Math.random, weak: o.weak || null, mix, stretch: false };
+    const zone = TR.poolOf(o.pool, ZONES[z].tier).list;
+    for (let k = 0; k < SET; k++) {
+      let p = pz.pick(Object.assign({}, base, { pool: sl.list, avoid: avoid(), recent: picked }));
+      if (!p) {
+        // the slice is used up: the closest unused puzzles of this tier
+        const av = avoid();
+        const near = zone.filter((x) => !av.has(x.id)).sort((a, b) => Math.abs(a.rating - sl.mid) - Math.abs(b.rating - sl.mid)).slice(0, 24);
+        if (near.length) p = pz.pick(Object.assign({}, base, { pool: near, avoid: av, recent: picked }));
+      }
+      if (!p) {
+        // the whole tier is used up: reuse this stop's puzzles, oldest first
+        const order = new Map(st.used.map((id, i) => [id, i]));
+        const back = sl.list.filter((x) => !ids.has(x.id)).sort((a, b) => (order.has(a.id) ? order.get(a.id) : -1) - (order.has(b.id) ? order.get(b.id) : -1));
+        p = back[0] || null;
+      }
+      if (!p) break;
+      picked.push(p); ids.add(p.id);
+    }
+    return picked;
+  }
+  /** Start (or restart with a fresh set) the stop the pawn is on. Returns st.cur. */
+  function start(st, o) {
+    const [z, s] = st.at;
+    const set = draw(st, z, s, o);
+    st.cur = { z, s, ids: set.map((p) => p.id), res: [], miss: -1, xp: 0, jump: canJump(st, z, s) };
+    st.cur.ids.forEach((id) => { const i = st.used.indexOf(id); if (i >= 0) st.used.splice(i, 1); st.used.push(id); });
+    return st.cur;
+  }
+  /** The set in progress for the pawn's stop, if there is one (a set for another stop is not resumed). */
+  const current = (st) => (st.cur && st.cur.z === st.at[0] && st.cur.s === st.at[1] && st.cur.res.length < st.cur.ids.length ? st.cur : null);
+  /** Index (0-7) of the puzzle to play next in the current set. */
+  const index = (st) => (st.cur ? st.cur.res.length : 0);
+  /** Remember that the puzzle at the current index already counts as a miss (a wrong move or a hint), so a reload can't undo it. */
+  function markMiss(st) { if (st.cur) st.cur.miss = st.cur.res.length; }
+  const cleared = (res) => res.reduce((n, x) => n + (x ? 1 : 0), 0) >= NEED;
+
+  /**
+   * One puzzle of the current set is over. clean = solved first try with no hint (the caller passes false for a skip).
+   * Returns null while the set goes on, or the stop's result { z, s, ok, n, xp, from, to } after the 8th puzzle:
+   * a clear stores the best count, opens a jumped-to zone, and walks the pawn on (the next stop, or the next zone's first,
+   * which opens); a miss leaves the pawn where it is, to retry with a fresh set.
+   */
+  function result(st, clean, xp) {
+    const c = st.cur;
+    if (!c) return null;
+    const ok1 = !!clean && c.miss !== c.res.length;
+    c.res.push(ok1 ? 1 : 0);
+    c.miss = -1;
+    c.xp += Math.max(0, +xp || 0);
+    if (c.res.length < c.ids.length) return null;
+    const n = c.res.reduce((a, x) => a + x, 0), ok = n >= NEED;
+    const from = [c.z, c.s];
+    let to = from;
+    if (ok) {
+      const k = key(c.z, c.s);
+      st.done[k] = Math.max(st.done[k] || 0, n);
+      if (!st.open.includes(c.z)) { st.open.push(c.z); st.open.sort((a, b) => a - b); }
+      // on to the next stop you haven't cleared. The walk only passes cleared stops, so reaching a new zone means the
+      // previous zone's last stop is cleared, which opens it.
+      let nx = after(c.z, c.s);
+      while (nx) {
+        if (!st.open.includes(nx[0])) { st.open.push(nx[0]); st.open.sort((a, b) => a - b); }
+        if (!isDone(st, nx[0], nx[1])) break;
+        const nn = after(nx[0], nx[1]);
+        if (!nn) break;
+        nx = nn;
+      }
+      if (nx && st.at[0] === c.z && st.at[1] === c.s) { st.at = [nx[0], nx[1]]; to = st.at.slice(); }
+    }
+    st.last = { z: c.z, s: c.s, ok, n, xp: c.xp, from, to, res: c.res.slice() };
+    st.anim = to[0] !== from[0] || to[1] !== from[1];
+    st.cur = null;
+    return st.last;
+  }
+
+  /** Short label for a stop, e.g. "Stop 23 · Club". */
+  const label = (z, s) => 'Stop ' + num(z, s) + ' · ' + ZONES[z].name;
+
+  return { SET, NEED, ZONES, STOPS, TOTAL, FIRST, num, key, valid, after, slices, slice, startZone, fresh, norm, isDone, isOpen, canJump, status, select, draw, start, current, index, markMiss, cleared, result, label };
+});
+// The puzzle path's map: one inline SVG landscape (built once), a winding trail of stepping stones that climbs from the
+// Starter meadow to the Super-GM summit, with an HTML list of real buttons laid over the stones for touch, keyboard and
+// screen readers. Status changes only swap classes; the pawn is a single SVG group moved by a CSS transform, and walks
+// once (Web Animations) after a finished stop unless the user prefers reduced motion. Colours are CSS variables
+// (src/path.css), so the same drawing serves the dark and light themes. Original art: no third-party assets.
+// In the page this sets PU.pathMap; it needs PU.path (src/path.js) and PU.tiers for the zone ranges.
+(function (root) {
+  'use strict';
+  const PU = root.PU = root.PU || {};
+  const W = 360, DY = 80, GAP = 118, BOTTOM = 64, SUMMIT = 230;
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const f1 = (n) => Math.round(n * 10) / 10;
+  // a small seeded generator so the scenery is the same on every visit
+  const rng = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+  // scenery per zone (by tier order): meadow, orchard, forest, rolling hills, river valley, foothills, mountains, summit
+  const SCENE = ['meadow', 'orchard', 'forest', 'hills', 'valley', 'foothills', 'mountains', 'summit'];
+  const DECOR = {
+    meadow: [['flower', 4], ['bush', 3], ['tuft', 3]],
+    orchard: [['fruit', 5], ['flower', 2], ['tuft', 2]],
+    forest: [['pine', 4], ['tree', 3], ['bush', 1]],
+    hills: [['mound', 3], ['bush', 3], ['tree', 1], ['tuft', 2]],
+    valley: [['reed', 3], ['rock', 3], ['tree', 2]],
+    foothills: [['rock', 4], ['pine', 3], ['mound', 2]],
+    mountains: [['rock', 4], ['pine', 2], ['crag', 3]],
+    summit: [['snowpine', 4], ['rock', 2], ['drift', 3]]
+  };
+
+  // ---------- shapes: a base, a shadow plane and a light edge each, reused with <use> ----------
+  const DEFS = '<defs>' +
+    '<symbol id="pm-tree" viewBox="-20 -46 40 50" overflow="visible"><ellipse class="pm-sh" cx="3" cy="1" rx="15" ry="4.5"/><path class="pm-trunk" d="M-2.5 0v-14h5v14z"/>' +
+      '<circle class="pm-leaf" cx="0" cy="-24" r="15"/><path class="pm-leaf-d" d="M15 -24a15 15 0 0 1-26 10.2a17 17 0 0 0 20-17.6z"/><path class="pm-leaf-l" d="M-10 -31a12 12 0 0 1 9-6"/></symbol>' +
+    '<symbol id="pm-fruit" viewBox="-20 -46 40 50" overflow="visible"><use href="#pm-tree" x="-20" y="-46" width="40" height="50"/><circle class="pm-fr" cx="-6" cy="-25" r="2.4"/><circle class="pm-fr" cx="5" cy="-30" r="2.4"/><circle class="pm-fr" cx="6" cy="-18" r="2.4"/><circle class="pm-fr" cx="-3" cy="-16" r="2"/></symbol>' +
+    '<symbol id="pm-pine" viewBox="-18 -52 36 56" overflow="visible"><ellipse class="pm-sh" cx="3" cy="1" rx="13" ry="4"/><path class="pm-trunk" d="M-2 0v-8h4v8z"/>' +
+      '<path class="pm-pine" d="M0 -50l15 26h-7l10 17h-36l10-17h-7z"/><path class="pm-pine-d" d="M0 -50l15 26h-7l10 17h-18z"/><path class="pm-leaf-l" d="M-3 -44l-7 13M-6 -22l-7 11"/></symbol>' +
+    '<symbol id="pm-snowpine" viewBox="-18 -52 36 56" overflow="visible"><use href="#pm-pine" x="-18" y="-52" width="36" height="56"/><path class="pm-snow" d="M0 -50l6 10.4c-3 1.6-6-1-6 1-1-2-4 0-6-1z"/><path class="pm-snow" d="M-9 -24h18l-2 3c-3-1-4 1-7 0-2 1-5 0-7 0z"/></symbol>' +
+    '<symbol id="pm-bush" viewBox="-18 -20 36 24" overflow="visible"><ellipse class="pm-sh" cx="2" cy="1" rx="15" ry="4"/><path class="pm-leaf" d="M-15 0a8 8 0 0 1 4-12a9 9 0 0 1 15-3a8 8 0 0 1 11 15z"/>' +
+      '<path class="pm-leaf-d" d="M15 0a8 8 0 0 0-6-11.6c1 6-4 10-12 11.6z"/><path class="pm-leaf-l" d="M-10 -10a7 7 0 0 1 6-4"/></symbol>' +
+    '<symbol id="pm-flower" viewBox="-10 -16 20 18" overflow="visible"><path class="pm-stem" d="M0 0v-9M-5 0q2-6 5-5M5 0q-2-5-5-4"/><circle class="pm-fl" cx="0" cy="-11" r="3.2"/><circle class="pm-fl2" cx="-5" cy="-6" r="2.4"/><circle class="pm-fl" cx="5" cy="-7" r="2.4"/><circle class="pm-fl-c" cx="0" cy="-11" r="1.1"/></symbol>' +
+    '<symbol id="pm-tuft" viewBox="-10 -12 20 14" overflow="visible"><path class="pm-grass" d="M-7 0q1-7 3-10q0 6 2 10q1-9 4-12q0 8 1 12q2-6 5-8q-2 5-2 8z"/></symbol>' +
+    '<symbol id="pm-reed" viewBox="-10 -26 20 28" overflow="visible"><path class="pm-stem" d="M-4 0q-1-12 -2-20M0 0v-24M4 0q1-10 3-17"/><path class="pm-trunk" d="M-6.6 -22h2v7h-2zM-1 -26h2v8h-2z"/></symbol>' +
+    '<symbol id="pm-rock" viewBox="-18 -18 36 22" overflow="visible"><ellipse class="pm-sh" cx="2" cy="1" rx="16" ry="4"/><path class="pm-rock" d="M-15 0l3-11l9-5l10 3l8 13z"/><path class="pm-rock-d" d="M-3 -16l10 3l8 13h-13z"/><path class="pm-rock-l" d="M-12 -11l9-5"/></symbol>' +
+    '<symbol id="pm-crag" viewBox="-26 -40 52 44" overflow="visible"><ellipse class="pm-sh" cx="2" cy="1" rx="24" ry="5"/><path class="pm-mt" d="M-24 0l14-26l7 6l9-18l18 38z"/><path class="pm-mt-d" d="M6 -38l18 38h-15l-4-20z"/><path class="pm-snow" d="M6 -38l5 10.5l-4-2l-3 3l-3-3z"/><path class="pm-rock-l" d="M-21 -4l11-22"/></symbol>' +
+    '<symbol id="pm-mound" viewBox="-34 -22 68 24" overflow="visible"><path class="pm-hill" d="M-33 0c6-14 18-21 33-21s27 7 33 21z"/><path class="pm-hill-d" d="M33 0c-6-14-18-21-33-21c12 4 17 12 18 21z"/><path class="pm-hill-l" d="M-26 -6c6-8 14-12 22-13"/></symbol>' +
+    '<symbol id="pm-drift" viewBox="-26 -10 52 12" overflow="visible"><path class="pm-snow" d="M-25 0c4-6 12-9 21-8c8-3 17-1 22 3c4 1 6 3 7 5z"/><path class="pm-drift-d" d="M25 0c-3-4-9-7-15-6c4 2 6 4 6 6z"/></symbol>' +
+    // a stepping stone: shadow, side (the shadow plane), top, light edge
+    '<symbol id="pm-stone" viewBox="-34 -20 68 42" overflow="visible"><ellipse class="pm-sh" cx="4" cy="12" rx="32" ry="11"/><path class="st-side" d="M-28 0v8a28 15 0 0 0 56 0v-8z"/>' +
+      '<ellipse class="st-top" cx="0" cy="0" rx="28" ry="15"/><path class="st-edge" d="M-23.5 -5.5a28 15 0 0 1 31-9"/></symbol>' +
+    // the pawn (an original figure): shadow, base, body, collar, head; a shade on the right, a light edge on the left
+    '<symbol id="pm-pawn" viewBox="-18 -50 36 54" overflow="visible"><ellipse class="pm-sh" cx="2" cy="1" rx="15" ry="5"/>' +
+      '<path class="pw-b" d="M-14 0c0-5 3-7.5 6.5-7.5h15c3.5 0 6.5 2.5 6.5 7.5z"/><path class="pw-b" d="M-7.5 -7.5c.8-7 2.6-12 4.2-15.5h6.6c1.6 3.5 3.4 8.5 4.2 15.5z"/>' +
+      '<ellipse class="pw-b" cx="0" cy="-23.5" rx="8.6" ry="3"/><circle class="pw-b" cx="0" cy="-33" r="8"/>' +
+      '<path class="pw-d" d="M14 0c0-5-3-7.5-6.5-7.5h-2c2.5 1.4 3.8 4 3.8 7.5zM7.5 -7.5c-.8-7-2.6-12-4.2-15.5h-2c1.2 4 2 9.2 2.2 15.5zM8 -33a8 8 0 0 1-9.6 7.8a9 9 0 0 0 6.2-14.6a8 8 0 0 1 3.4 6.8z"/>' +
+      '<path class="pw-l" d="M-5 -37.5a5.6 5.6 0 0 1 4-2.6M-11 -2.4c.4-1.6 1.4-2.6 2.8-3"/></symbol>' +
+    '<symbol id="pm-check" viewBox="-9 -8 18 16" overflow="visible"><path class="st-check" d="M-6.5 .5l4.2 4.2l8.8-9.4"/></symbol>' +
+    '<symbol id="pm-lock" viewBox="-6 -8 12 14" overflow="visible"><path class="st-lock" d="M-3.4 -2.6v-2.2a3.4 3.4 0 0 1 6.8 0v2.2"/><rect class="st-lockb" x="-5" y="-2.8" width="10" height="7.6" rx="1.6"/></symbol>' +
+    '</defs>';
+
+  // ---------- layout: stop positions bottom-up, a zone band and a banner per zone ----------
+  function layout(P) {
+    const zones = P.ZONES, n = P.TOTAL;
+    let yb = BOTTOM;
+    const Z = [], stops = [];
+    let i = 0;
+    zones.forEach((z, zi) => {
+      const zone = { zi, from: yb, banner: yb + 46, stops: [] };
+      yb += GAP;
+      for (let s = 0; s < z.stops; s++, i++) {
+        const x = W / 2 + 92 * Math.sin(i * 0.8 + 0.5);
+        stops.push({ z: zi, s, i, x, yb });
+        zone.stops.push(stops.length - 1);
+        if (s < z.stops - 1) yb += DY;
+      }
+      yb += 54;
+      zone.to = yb;
+      Z.push(zone);
+    });
+    const H = Math.round(yb + SUMMIT);
+    const y = (b) => H - b;
+    stops.forEach((p) => { p.y = y(p.yb); });
+    Z.forEach((z) => { z.top = y(z.to); z.bottom = y(z.from); z.by = y(z.banner); });
+    return { H, Z, stops, n, y };
+  }
+
+  // a smooth trail through the stops (Catmull-Rom as cubic Béziers), plus a lead-in from the bottom and on to the summit
+  function trailPath(pts) {
+    let d = 'M' + f1(pts[0].x) + ' ' + f1(pts[0].y);
+    for (let k = 0; k < pts.length - 1; k++) {
+      const p0 = pts[k - 1] || pts[k], p1 = pts[k], p2 = pts[k + 1], p3 = pts[k + 2] || p2;
+      d += 'C' + f1(p1.x + (p2.x - p0.x) / 6) + ' ' + f1(p1.y + (p2.y - p0.y) / 6) + ' ' + f1(p2.x - (p3.x - p1.x) / 6) + ' ' + f1(p2.y - (p3.y - p1.y) / 6) + ' ' + f1(p2.x) + ' ' + f1(p2.y);
+    }
+    return d;
+  }
+  // a wavy ridge line across the map at height y (the top edge of a zone)
+  function ridge(y, seed, amp) {
+    const r = rng(seed);
+    let d = 'M0 ' + f1(y);
+    const k = 5;
+    for (let j = 1; j <= k; j++) {
+      const x = W * j / k, cx = x - W / k / 2;
+      d += 'Q' + f1(cx) + ' ' + f1(y - amp * (0.5 + r())) + ' ' + f1(x) + ' ' + f1(y + (r() - 0.5) * amp * 0.6);
+    }
+    return d;
+  }
+
+  function svgOf(P, L, names) {
+    const out = [];
+    out.push('<svg class="pm-svg" viewBox="0 0 ' + W + ' ' + L.H + '" preserveAspectRatio="xMidYMin meet" aria-hidden="true" focusable="false">' + DEFS);
+    // sky above the summit, then the zone grounds from the top down (each overlaps the one above with a ridge edge)
+    out.push('<rect class="pm-sky" x="0" y="0" width="' + W + '" height="' + f1(L.Z[L.Z.length - 1].top + 40) + '"/>');
+    // a few stars (only the dark theme gives them a colour)
+    const sr = rng(2024);
+    let stars = '';
+    for (let k = 0; k < 16; k++) stars += '<circle cx="' + f1(8 + sr() * (W - 16)) + '" cy="' + f1(8 + sr() * (L.Z[L.Z.length - 1].top - 60)) + '" r="' + f1(0.7 + sr() * 1.1) + '"/>';
+    out.push('<g class="pm-stars">' + stars + '</g>');
+    // far peaks behind the summit
+    const st = L.Z[L.Z.length - 1].top;
+    out.push('<path class="pm-far" d="M-10 ' + f1(st + 30) + 'L60 ' + f1(st - 70) + 'L112 ' + f1(st - 16) + 'L180 ' + f1(st - 150) + 'L252 ' + f1(st - 24) + 'L300 ' + f1(st - 84) + 'L370 ' + f1(st + 30) + 'z"/>');
+    out.push('<path class="pm-far-d" d="M180 ' + f1(st - 150) + 'L252 ' + f1(st - 24) + 'L300 ' + f1(st - 84) + 'L370 ' + f1(st + 30) + 'L196 ' + f1(st + 30) + 'z"/>');
+    out.push('<path class="pm-snow" d="M180 ' + f1(st - 150) + 'L199 ' + f1(st - 110) + 'L189 ' + f1(st - 114) + 'L180 ' + f1(st - 104) + 'L171 ' + f1(st - 114) + 'L161 ' + f1(st - 110) + 'z"/>');
+    for (let zi = L.Z.length - 1; zi >= 0; zi--) {
+      const z = L.Z[zi];
+      out.push('<g class="pm-zone pm-' + SCENE[zi] + '">');
+      const rg = ridge(z.top, 31 + zi * 7, zi === L.Z.length - 1 ? 16 : 22);
+      out.push('<path class="pm-ground" d="' + rg + 'L' + W + ' ' + f1(z.bottom + 2) + 'L0 ' + f1(z.bottom + 2) + 'z"/>');
+      out.push('<path class="pm-ground-l" d="' + rg + '"/>');
+      out.push(feature(SCENE[zi], z, L));
+      out.push('</g>');
+    }
+    // the trail: an edge, the path itself, and a light centre line
+    // the trail ends at the flag, on the summit's ground
+    const fy = st + 46;
+    const pts = [{ x: L.stops[0].x, y: L.H + 10 }].concat(L.stops, [{ x: W / 2, y: fy }]);
+    const d = trailPath(pts);
+    out.push('<path class="pm-trail-e" d="' + d + '"/><path class="pm-trail" d="' + d + '"/><path class="pm-trail-c" d="' + d + '"/>');
+    // decorations, back to front
+    out.push(decor(L));
+    // the summit flag
+    out.push('<g class="pm-flag" transform="translate(' + W / 2 + ' ' + f1(fy) + ')"><ellipse class="pm-sh" cx="3" cy="2" rx="14" ry="4"/><path class="pm-pole" d="M0 2V-64"/>' +
+      '<path class="pm-pennant" d="M1 -63h30l-8 10l8 10h-30z"/><path class="pm-pennant-d" d="M23 -53l8 10h-30v-4h22z"/><circle class="pm-knob" cx="0" cy="-65" r="2.6"/></g>');
+    // fog over locked zones (toggled by class)
+    L.Z.forEach((z) => out.push('<rect class="pm-fog" data-fog="' + z.zi + '" x="0" y="' + f1(z.top + 6) + '" width="' + W + '" height="' + f1(z.bottom - z.top - 6) + '"/>'));
+    // the stones
+    L.stops.forEach((p, k) => {
+      out.push('<g class="pm-stop" data-k="' + k + '" transform="translate(' + f1(p.x) + ' ' + f1(p.y) + ')"><use href="#pm-stone" x="-34" y="-20" width="68" height="42"/>' +
+        '<text class="st-num" x="0" y="5.5">' + (k + 1) + '</text><use class="st-ok" href="#pm-check" x="-9" y="-8" width="18" height="16"/>' +
+        '<use class="st-lk" href="#pm-lock" x="13" y="-17" width="12" height="14"/><path class="st-ring" d="M-34 0a34 19 0 1 0 68 0a34 19 0 1 0-68 0"/></g>');
+    });
+    // zone banners: a cloth ribbon with folded tails
+    L.Z.forEach((z) => {
+      const by = z.by, nm = names[z.zi];
+      out.push('<g class="pm-banner" data-banner="' + z.zi + '" transform="translate(' + W / 2 + ' ' + f1(by) + ')">' +
+        '<path class="bn-tail" d="M-104 -6h26v26h-26l9-13z"/><path class="bn-tail" d="M104 -6h-26v26h26l-9-13z"/><path class="bn-fold" d="M-84 14l6 6v-6zM84 14l-6 6v-6z"/>' +
+        '<rect class="bn-main" x="-84" y="-14" width="168" height="28" rx="3"/><path class="bn-light" d="M-80 -10.5h160"/>' +
+        '<text class="bn-t" x="0" y="1">' + esc(nm.name.toUpperCase()) + '</text><text class="bn-r" x="0" y="11.5">' + esc(nm.range) + '</text>' +
+        '<use class="bn-lk" href="#pm-lock" x="-78" y="-7" width="12" height="14"/></g>');
+    });
+    out.push('<g class="pm-pawn" id="pmPawn"><use href="#pm-pawn" x="-18" y="-50" width="36" height="54" transform="translate(0 -2) scale(1.15)"/></g>');
+    out.push('</svg>');
+    return out.join('');
+  }
+
+  // a zone's big feature: the river across the valley, hills behind the hills, mountains behind the mountains
+  function feature(scene, z, L) {
+    const h = z.bottom - z.top, r = rng(z.zi * 101 + 7);
+    if (scene === 'valley') {
+      const y0 = z.top + h * 0.58, y1 = z.top + h * 0.36;
+      const d = 'M-20 ' + f1(y0) + 'C80 ' + f1(y0 - 60) + ' 120 ' + f1(y1 + 90) + ' 200 ' + f1(y1 + 20) + 'S320 ' + f1(y1 - 40) + ' 380 ' + f1(y1 - 10);
+      return '<path class="pm-bank" d="' + d + '"/><path class="pm-water" d="' + d + '"/><path class="pm-ripple" d="' + d + '"/>';
+    }
+    if (scene === 'hills' || scene === 'foothills') {
+      let s = '';
+      for (let k = 0; k < 4; k++) {
+        const cy = z.top + h * (0.18 + 0.22 * k), cx = (k % 2 ? 300 : 60) + (r() - 0.5) * 40;
+        s += '<use href="#pm-mound" x="-34" y="-22" width="68" height="24" transform="translate(' + f1(cx) + ' ' + f1(cy) + ') scale(' + f1(2 + r()) + ' ' + f1(1.6 + r() * 0.6) + ')"/>';
+      }
+      return s;
+    }
+    if (scene === 'mountains' || scene === 'summit') {
+      let s = '';
+      for (let k = 0; k < 3; k++) {
+        const cy = z.top + h * (0.22 + 0.3 * k), cx = k % 2 ? 318 : 42;
+        s += '<use href="#pm-crag" x="-26" y="-40" width="52" height="44" transform="translate(' + f1(cx) + ' ' + f1(cy) + ') scale(' + f1(1.8 + r() * 0.6) + ')"/>';
+      }
+      return s;
+    }
+    return '';
+  }
+
+  // small scenery beside the trail, on the side away from it, deterministic per stop
+  function decor(L) {
+    const items = [];
+    L.stops.forEach((p, k) => {
+      const scene = SCENE[p.z], r = rng(k * 977 + 13), list = DECOR[scene];
+      const total = list.reduce((s2, x) => s2 + x[1], 0);
+      const pickOne = () => { let t = r() * total; for (const [nm, w] of list) { t -= w; if (t <= 0) return nm; } return list[0][0]; };
+      const count = 2 + (r() < 0.5 ? 1 : 0);
+      for (let c = 0; c < count; c++) {
+        // keep clear of the trail: the far side of this stop, at least 60 units away
+        const left = p.x > W / 2 ? r() < 0.85 : r() < 0.15;
+        const lo = left ? 14 : p.x + 62, hi = left ? p.x - 62 : W - 14;
+        if (hi - lo < 8) continue;
+        const x = lo + r() * (hi - lo), y = p.y - 34 + r() * 66;
+        // and clear of the neighbouring stones and of the trail between them
+        let near = false;
+        for (let j = Math.max(0, k - 2); j <= Math.min(L.stops.length - 1, k + 2) && !near; j++) {
+          const q = L.stops[j], q2 = L.stops[j + 1];
+          if (Math.abs(q.x - x) < 60 && Math.abs(q.y - y) < 46) near = true;
+          if (q2 && y <= Math.max(q.y, q2.y) + 20 && y >= Math.min(q.y, q2.y) - 20) {
+            const tx = q.x + (q2.x - q.x) * ((y - q.y) / ((q2.y - q.y) || 1));
+            if (Math.abs(tx - x) < 40) near = true;
+          }
+        }
+        if (near) continue;
+        items.push({ nm: pickOne(), x, y, sc: 0.85 + r() * 0.35, z: p.z });
+      }
+    });
+    items.sort((a, b) => a.y - b.y);
+    const box = { tree: [-20, -46, 40, 50], fruit: [-20, -46, 40, 50], pine: [-18, -52, 36, 56], snowpine: [-18, -52, 36, 56], bush: [-18, -20, 36, 24], flower: [-10, -16, 20, 18],
+      tuft: [-10, -12, 20, 14], reed: [-10, -26, 20, 28], rock: [-18, -18, 36, 22], crag: [-26, -40, 52, 44], mound: [-34, -22, 68, 24], drift: [-26, -10, 52, 12] };
+    return items.map((it) => {
+      const b = box[it.nm];
+      return '<use class="dz' + it.z + '" href="#pm-' + it.nm + '" x="' + b[0] + '" y="' + b[1] + '" width="' + b[2] + '" height="' + b[3] + '" transform="translate(' + f1(it.x) + ' ' + f1(it.y) + ') scale(' + f1(it.sc) + ')"/>';
+    }).join('');
+  }
+
+  /**
+   * mount(el, P, opts) builds the map into el (a scroll container) once and returns a controller.
+   * opts: { names: [{ name, range }] per zone, onStop(z, s) }
+   * controller: update(view) where view = { status(z,s), label(z,s), at:[z,s], locked(z) } ; walk(from, to) ; reveal(smooth)
+   */
+  function mount(el, P, opts) {
+    const L = layout(P);
+    const canvas = document.createElement('div');
+    if (!canvas || typeof canvas.querySelector !== 'function' || !el || typeof el.appendChild !== 'function') return null;   // no real DOM (Node tests)
+    canvas.className = 'pm-canvas';
+    canvas.style.aspectRatio = W + ' / ' + L.H;
+    let html = svgOf(P, L, opts.names);
+    html += '<ol class="pm-list">' + L.stops.map((p, k) => '<li style="left:' + f1(100 * p.x / W) + '%;top:' + (100 * p.y / L.H).toFixed(3) + '%"><button type="button" class="pm-btn" data-k="' + k + '" data-z="' + p.z + '" data-s="' + p.s + '"></button></li>').join('') + '</ol>';
+    canvas.innerHTML = html;
+    el.textContent = '';
+    el.appendChild(canvas);
+    const svg = canvas.querySelector('svg');
+    const groups = [...svg.querySelectorAll('.pm-stop')];
+    const btns = [...canvas.querySelectorAll('.pm-btn')];
+    const fogs = [...svg.querySelectorAll('.pm-fog')];
+    const banners = [...svg.querySelectorAll('.pm-banner')];
+    const pawn = svg.querySelector('#pmPawn');
+    const idx = (z, s) => P.FIRST[z] + s;
+    canvas.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('.pm-btn');
+      if (b && opts.onStop) opts.onStop(+b.dataset.z, +b.dataset.s);
+    });
+    const place = (k) => 'translate(' + f1(L.stops[k].x) + 'px, ' + f1(L.stops[k].y - 6) + 'px)';
+    let atK = 0, anim = null;
+    const ctl = {
+      layout: L,
+      update(v) {
+        atK = idx(v.at[0], v.at[1]);
+        L.stops.forEach((p, k) => {
+          const st = v.status(p.z, p.s);
+          groups[k].setAttribute('class', 'pm-stop is-' + st);
+          const b = btns[k];
+          b.className = 'pm-btn is-' + st;
+          b.setAttribute('aria-label', v.label(p.z, p.s, st));
+          if (st === 'current') b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+          if (st === 'locked') b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+        });
+        fogs.forEach((f, zi) => f.classList.toggle('on', v.locked(zi)));
+        banners.forEach((g, zi) => g.classList.toggle('is-locked', v.locked(zi)));
+        if (!anim) pawn.style.transform = place(atK);
+      },
+      // one hop from a finished stop to the next; instant under reduced motion
+      walk(from, to, reduced) {
+        const a = idx(from[0], from[1]), b = idx(to[0], to[1]);
+        pawn.style.transform = place(b);
+        if (reduced || a === b || !pawn.animate) return;
+        const pa = L.stops[a], pb = L.stops[b];
+        const mid = 'translate(' + f1((pa.x + pb.x) / 2) + 'px, ' + f1(Math.min(pa.y, pb.y) - 52) + 'px)';
+        if (anim) anim.cancel();
+        anim = pawn.animate([{ transform: place(a) }, { transform: mid, offset: 0.5 }, { transform: place(b) }], { duration: 760, easing: 'cubic-bezier(.45,0,.3,1)', delay: 260, fill: 'backwards' });
+        anim.onfinish = anim.oncancel = () => { anim = null; };
+      },
+      // scroll so the pawn's stop sits a little below the middle (only works while the map is visible)
+      reveal(smooth, k) {
+        const p = L.stops[k === undefined ? atK : k];
+        const h = canvas.getBoundingClientRect().height;
+        if (!h) return;
+        const top = p.y / L.H * h - el.clientHeight * 0.58;
+        if (smooth && el.scrollTo) el.scrollTo({ top, behavior: 'smooth' }); else el.scrollTop = top;
+      },
+      focusCurrent() { const b = btns[atK]; if (b && b.focus) b.focus({ preventScroll: true }); }
+    };
+    return ctl;
+  }
+
+  PU.pathMap = { mount, layout, SCENE };
+})(typeof self !== 'undefined' ? self : this);
 
 // The Puzzles tab: board, modes (Rated, Practice, Review, Rush, Daily), the Difficulty control, saved progress and the
 // progression panel. Pure logic lives in puzzle.head.js (PU.pz) and tiers.js (PU.tiers); XP, goals and mastery in
@@ -4588,6 +5357,11 @@ label.btn { cursor: pointer; }
     if (!S.lkeys || typeof S.lkeys !== 'object') S.lkeys = {};
   }
   normDiff();
+  // The puzzle path (src/path.js), saved as S.path in this same key. Older saves have none: they get the default for their
+  // rating (start in the zone of their tier, earlier zones open to replay). Ids the pool no longer has are dropped.
+  const PATH = PU.path && PU.path.ZONES && PU.path.ZONES.length && TR ? PU.path : null;
+  function normPath() { if (PATH) S.path = PATH.norm(S.path, S.rating, known); }
+  normPath();
   const save = () => {
     S.seen = [...SEEN]; S.solved = [...SOLVED]; S.missed = [...MISSED]; S.fin = [...FIN];
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
@@ -4625,6 +5399,9 @@ label.btn { cursor: pointer; }
   let deltaTimer = null, loadToken = 0;
   let mode = MODES.includes(S.pmode) && S.pmode !== 'rush' ? S.pmode : 'rated';
   let dailyOff = 0, reviewIdle = false;
+  // screen: 'home' (the path map) or 'board'. mode 'path' = playing a path stop (never saved as S.pmode).
+  // pathEnd: the result of the stop that just ended (shown on the board until you go back to the map).
+  let screen = 'board', pathEnd = null;
   const pset = { n: 0, clean: 0 };
   const rush = { on: false, end: 0, score: 0, strikes: 0, k: 0, ids: new Set(), R: 0, timer: null, recent: [], newBest: false };
   // cur.unr: a ladder puzzle played as unrated practice (the Rated tab, but your rating doesn't move)
@@ -4656,7 +5433,7 @@ label.btn { cursor: pointer; }
       const vh = window.innerHeight || document.documentElement.clientHeight || 0;
       const shown = Math.min(r.bottom, vh) - Math.max(r.top, 0);
       if (shown >= Math.min(r.height, vh) * 0.6) return;   // already (mostly) in view: never jerk the page
-      const target = $('pzModes') || el;
+      const target = (mode === 'path' ? $('pathBar') : $('pzModes')) || el;
       target.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
     } catch (e) {}
   }
@@ -4723,8 +5500,8 @@ label.btn { cursor: pointer; }
     $('turnChip').innerHTML = '<span class="pc ' + player + 'k"></span>';
     $('turnText').textContent = side + ' to move';
     const theme = cur.mode === 'practice' ? (S.pthemes.find((t) => pz.matches(p, t)) || null) : null;
-    $('goalText').textContent = cur.mode === 'rated' || cur.mode === 'rush' ? plainGoal(p) : (theme ? pz.labelOf(theme) + ' · ' : '') + goalOf(p);
-    $('pzNum').textContent = cur.mode === 'rush' ? 'Rush #' + rush.k : cur.daily ? 'Daily · ' + prettyDay(cur.daily)
+    $('goalText').textContent = cur.mode === 'rated' || cur.mode === 'rush' || cur.mode === 'path' ? plainGoal(p) : (theme ? pz.labelOf(theme) + ' · ' : '') + goalOf(p);
+    $('pzNum').textContent = cur.mode === 'rush' ? 'Rush #' + rush.k : cur.mode === 'path' ? pathHeader() : cur.daily ? 'Daily · ' + prettyDay(cur.daily)
       : cur.mode === 'practice' && !cur.replay ? 'Practice · ' + p.rating : cur.mode === 'review' && !cur.replay ? 'Review · ' + p.rating
       : cur.unr ? 'Unrated · ' + p.rating : 'Rated ' + p.rating;
     // every puzzle names its tier (on the Lichess puzzle rating scale)
@@ -4765,6 +5542,7 @@ label.btn { cursor: pointer; }
         const e = S.review[p.id];
         setFeedback('neutral', 'Review: you missed this one before', opp + (e ? ' Solve it cleanly to space it out further (step ' + (e[0] + 1) + ' of 5).' : ''));
       } else if (cur.mode === 'rush') setFeedback('neutral', 'Your move', opp);
+      else if (cur.mode === 'path') setFeedback('neutral', 'Your move', opp + ' Unrated: path puzzles earn points, your rating stays ' + S.rating + '.');
       else if (cur.daily) setFeedback('neutral', 'Daily puzzle · ' + prettyDay(cur.daily), opp + ' Unrated.');
       else if (cur.unr) setFeedback('neutral', 'Your move', opp + ' ' + TR.tierOf(p.rating).name + ' level, unrated: your rating won’t change.');
       else setFeedback('neutral', 'Your move', opp + newHereTip());
@@ -4826,9 +5604,11 @@ label.btn { cursor: pointer; }
     $('skipBtn').hidden = !playing;
     $('nextBtn').hidden = playing;
     $('nextBtn').textContent = mode === 'rush' && !rush.on ? 'Start rush' : mode === 'review' && reviewIdle ? 'Go to rated puzzles'
-      : mode === 'daily' && !S.trail.slice(S.pos + 1).length ? 'Earlier daily puzzle' : 'Next puzzle';
-    $('prevBtn').disabled = rush.on || (P ? S.pos <= 0 : !S.trail.length);
-    $('fwdBtn').disabled = rush.on;
+      : mode === 'path' ? (pathEnd ? 'Back to map' : 'Next puzzle') : mode === 'daily' && !S.trail.slice(S.pos + 1).length ? 'Earlier daily puzzle' : 'Next puzzle';
+    // a path stop runs forward only (its puzzles stay out of the Back/Next history)
+    $('prevBtn').disabled = rush.on || mode === 'path' || (P ? S.pos <= 0 : !S.trail.length);
+    $('fwdBtn').disabled = rush.on || mode === 'path';
+    if (mode === 'path') renderPathBar();
     renderStats();
   }
 
@@ -4897,6 +5677,7 @@ label.btn { cursor: pointer; }
       });
       toastEvents(ev);
     }
+    if (cur.mode === 'path' && !cur.replay) pathResult(clean, ev);
     renderMode();
     return ev;
   }
@@ -4907,6 +5688,7 @@ label.btn { cursor: pointer; }
   function touch(miss) {
     if (!P) return;
     FIN.add(P.id);
+    pathMiss();
     if (miss && !(cur.mode === 'review' && !cur.replay && !cur.retry)) pz.reviewMiss(S.review, P.id, today());
     save();
   }
@@ -4938,6 +5720,9 @@ label.btn { cursor: pointer; }
     const due = dueCount();
     $('dueBadge').hidden = !due;
     $('dueBadge').textContent = due;
+    $('dueBadge2').hidden = !due;
+    $('dueBadge2').textContent = due;
+    $('hmRated').textContent = String(S.rating);
   }
 
   // ---------- moves ----------
@@ -5034,11 +5819,11 @@ label.btn { cursor: pointer; }
       extra = '<p class="set-done">Set of 10 done: ' + pset.clean + ' solved first try. Keep going for another set.</p>';
       pset.n = 0; pset.clean = 0;
     }
-    setFeedback('good', title, explainBody() + extra);
+    setFeedback('good', title, pathCard() + explainBody() + extra);
     syncButtons();
     renderMode();
-    // Zen: straight on to the next one
-    if (dm() === 'zen' && (cur.mode === 'rated' || cur.mode === 'practice' || cur.mode === 'review')) later(400, next);
+    // Zen: straight on to the next one (a path stop stops at its result)
+    if (dm() === 'zen' && (cur.mode === 'rated' || cur.mode === 'practice' || cur.mode === 'review' || (cur.mode === 'path' && !pathEnd))) later(400, next);
   }
 
   function showSolution() {
@@ -5060,7 +5845,7 @@ label.btn { cursor: pointer; }
     const playNext = () => {
       if (i >= P.moves.length) {
         if (inRush) { later(500, rushAfter); return; }
-        setFeedback('eye', 'Here’s how it works', explainBody()); syncButtons(); return;
+        setFeedback('eye', 'Here’s how it works', pathCard() + explainBody()); syncButtons(); return;
       }
       const mv = game.move(parseUci(P.moves[i]));
       lastMove = { from: mv.from, to: mv.to };
@@ -5076,6 +5861,7 @@ label.btn { cursor: pointer; }
     if (!exp) return;
     if (!hinted && !failed) hinted = true;
     if (!FIN.has(P.id)) touch(false);
+    else if (cur.mode === 'path') { pathMiss(); save(); }
     hintLevel = 2;
     hintSq = [exp.from, exp.to];
     render();
@@ -5162,6 +5948,7 @@ label.btn { cursor: pointer; }
   function next(fresh) {
     // in a rush, Next after a finished puzzle goes through the strike check (a third strike ends the rush)
     if (rush.on) { if (phase === 'play') skipRush(); else if (phase !== 'busy') rushAfter(); return; }
+    if (mode === 'path') { pathNext(); return; }
     // skipping a review puzzle: it goes behind the others for now
     const skippedReview = cur.mode === 'review' && !cur.replay && !cur.retry && P && !recorded ? P.id : null;
     if (skippedReview) S.revRecent = S.revRecent.filter((x) => x !== skippedReview).concat(skippedReview).slice(-6);
@@ -5208,10 +5995,18 @@ label.btn { cursor: pointer; }
     }
     load(n, ctx);
   }
+  // nothing loaded yet (the tab opened on the path map): show the starting position instead of an empty board
+  function idleBoard(title, goal) {
+    if (P) return;
+    game = new Chess(); player = 'w'; lastMove = null; mark = null; hintSq = [];
+    $('turnText').textContent = title; $('goalText').textContent = goal; $('pzNum').textContent = ''; $('pzTier').hidden = true;
+    render({ animate: false });
+  }
   function reviewDone() {
     reviewIdle = true;
     ++loadToken;
     phase = 'done';
+    idleBoard('Review', 'Nothing due right now.');
     const capped = S.revDay.n >= pz.REVIEW_CAP;
     const later2 = Object.keys(S.review).filter(known).map((id) => S.review[id][1]).sort((a, b) => a - b)[0];
     const when = later2 === undefined ? '' : later2 <= today() ? ' More are waiting for tomorrow.' : ' Next one due ' + prettyDay(pz.keyOfNum(later2)) + '.';
@@ -5220,7 +6015,7 @@ label.btn { cursor: pointer; }
     syncButtons(); renderMode();
   }
   function back() {
-    if (phase === 'busy' || rush.on) return;
+    if (phase === 'busy' || rush.on || mode === 'path' || screen === 'home') return;
     // from an "all done" screen, step back onto the last puzzle in the trail
     if (!P && S.trail.length) { S.pos = S.trail.length - 1; open(S.trail[S.pos]); return; }
     if (S.pos <= 0) return;
@@ -5240,6 +6035,8 @@ label.btn { cursor: pointer; }
     opts = opts || {};
     if (!MODES.includes(m)) return;
     if (rush.on && m !== 'rush') endRush('switch');
+    pathEnd = null;
+    showHome(false);
     if (opts.themes && opts.themes.length) {
       // themes with no puzzles in this set are dropped (if none is left, the weakest themes are used)
       const list = [...new Set(opts.themes.map(pz.chipOf))].filter((t) => countFor(t) > 0);
@@ -5255,6 +6052,7 @@ label.btn { cursor: pointer; }
     if (m === 'rush') {
       // wait for Start; leave the board as it is
       abandon(); ++loadToken; phase = 'done';
+      idleBoard('Puzzle Rush', 'Press Start rush.');
       ensureBoardVisible();
       setFeedback('neutral', 'Puzzle Rush', '<p>Solve as many as you can in 3 minutes. They start easy and get harder. Three wrong moves and it’s over. Unrated.</p>');
       syncButtons();
@@ -5281,8 +6079,10 @@ label.btn { cursor: pointer; }
   function renderMode() {
     VIEW.dataset.mode = mode;
     renderDiff();
-    document.querySelectorAll('#pzModes button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-    $('modeCard').hidden = mode === 'rated';
+    document.querySelectorAll('#pzModes button[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+    $('modeCard').hidden = mode === 'rated' || mode === 'path';
+    $('pzModes').hidden = mode === 'path';
+    $('pathBar').hidden = mode !== 'path';
     $('practiceBox').hidden = mode !== 'practice';
     $('reviewBox').hidden = mode !== 'review';
     $('rushBox').hidden = mode !== 'rush';
@@ -5365,6 +6165,199 @@ label.btn { cursor: pointer; }
     if (changed && mode === 'rated' && !rush.on) next(true);
   }
 
+  // ---------- the puzzle path: the Puzzles home screen (logic in path.js, drawing in path.map.js) ----------
+  const ZN = (z) => PATH.ZONES[z].name;
+  // the board's path puzzle is the one the saved set is waiting for (so a result never lands on the wrong set)
+  const pathOwns = () => { const c = PATH && S.path.cur; return !!(c && P && c.ids[c.res.length] === P.id); };
+  function pathHeader() {
+    const c = S.path && S.path.cur;
+    if (!PATH || !c) return 'Path';
+    return ZN(c.z) + ' · Stop ' + PATH.num(c.z, c.s) + ' · ' + Math.min(c.res.length + 1, PATH.SET) + '/' + PATH.SET;
+  }
+  // a wrong move or a hint: this puzzle is a miss for the stop, saved now so a reload can't take it back
+  function pathMiss() { if (cur.mode === 'path' && !cur.replay && pathOwns()) PATH.markMiss(S.path); }
+  function pathResult(clean, ev) {
+    if (!pathOwns()) return;
+    const xp = (ev || []).reduce((n, e) => n + (e.type === 'xp' ? e.amount : 0), 0);
+    const r = PATH.result(S.path, clean, xp);
+    if (r) pathEnd = r;
+    save();
+  }
+  // the bar above the board while you play a stop: back to the map, where you are, and a dot per puzzle
+  function renderPathBar() {
+    if (!PATH) return;
+    const c = S.path.cur, e = pathEnd;
+    const z = e ? e.z : c ? c.z : S.path.at[0], s = e ? e.s : c ? c.s : S.path.at[1];
+    const res = e ? e.res : c ? c.res : [];
+    const k = e ? PATH.SET : Math.min(PATH.SET, res.length + (recorded ? 0 : 1));
+    $('pathBarZone').textContent = ZN(z) + ' · Stop ' + PATH.num(z, s);
+    $('pathBarStop').textContent = e ? (e.ok ? 'Cleared · ' : 'Not cleared · ') + e.n + '/' + PATH.SET + ' first try' : 'Puzzle ' + k + ' of ' + PATH.SET + ' · ' + res.reduce((a, x) => a + x, 0) + ' first try';
+    let dots = '';
+    for (let i = 0; i < PATH.SET; i++) dots += '<i class="' + (i < res.length ? (res[i] ? 'ok' : 'miss') : i === res.length && !e ? 'now' : '') + '"></i>';
+    $('pathDots').innerHTML = dots;
+  }
+  // the result card after the 8th puzzle (in the feedback card: never a modal)
+  function pathCard() {
+    const e = pathEnd;
+    if (!e || cur.mode !== 'path') return '';
+    const nm = 'Stop ' + PATH.num(e.z, e.s);
+    const moved = e.to[0] !== e.from[0] || e.to[1] !== e.from[1];
+    const more = e.ok ? (moved ? 'Your pawn moves on to Stop ' + PATH.num(e.to[0], e.to[1]) + (e.to[0] !== e.z ? ', the start of the ' + ZN(e.to[0]) + ' zone.' : '.') : e.z === PATH.ZONES.length - 1 && e.s === PATH.ZONES[e.z].stops - 1 ? 'You reached the summit!' : 'Pick your next stop on the map.')
+      : 'A clear needs ' + PATH.NEED + ' of ' + PATH.SET + ' first try (a hint, a wrong move or the solution is a miss). Try again with a fresh set.';
+    return '<div class="path-result ' + (e.ok ? 'ok' : 'no') + '"><b>' + esc(e.ok ? nm + ' cleared!' : nm + ' not cleared') + '</b>' +
+      '<p class="pr-n"><span>' + e.n + ' of ' + PATH.SET + ' first try</span><span>+' + e.xp + ' XP</span></p><p>' + esc(more) + '</p>' +
+      '<button type="button" class="btn primary" data-pathx="map">Back to map</button></div>';
+  }
+  function loadPath() {
+    const c = PATH.current(S.path);
+    const p = c && BY_ID[c.ids[c.res.length]];
+    if (!p) { goHome(); return; }
+    mode = 'path'; showHome(false); renderMode();
+    load(p, { mode: 'path' });
+  }
+  // Solve Puzzles: carry on with the puzzle you left, or the next one of this stop's set (a new set if there is none)
+  function playPath() {
+    if (!PATH) return;
+    if (rush.on) endRush('switch');
+    offer(null);
+    const c0 = PATH.current(S.path);
+    if (c0 && P && cur.mode === 'path' && !cur.replay && !recorded && P.id === c0.ids[c0.res.length]) {
+      mode = 'path'; pathEnd = null; showHome(false); renderMode(); syncButtons(); return;
+    }
+    abandon();   // a puzzle left after a wrong move is recorded first
+    pathEnd = null;
+    if (!PATH.current(S.path)) PATH.start(S.path, { pool: PUZZLES, seen: seenFn, rng: Math.random });
+    save();
+    loadPath();
+  }
+  // Next / Skip in a stop: an unfinished puzzle counts as a miss; after the 8th, back to the map
+  function pathNext() {
+    if (P && !recorded && cur.mode === 'path' && !cur.replay && (phase === 'play' || phase === 'busy')) {
+      ++loadToken; failed = true; phase = 'done';
+      finish(false);
+      if (pathEnd) { setFeedback('bad', 'Skipped', pathCard()); syncButtons(); return; }
+    } else abandon();
+    if (pathEnd || !PATH.current(S.path)) { goHome(); return; }
+    loadPath();
+  }
+  function showHome(on) {
+    if (!PATH) on = false;
+    screen = on ? 'home' : 'board';
+    VIEW.dataset.screen = screen;
+    $('pathHome').hidden = !on;
+    if (on) renderHome();
+  }
+  function goHome() {
+    if (!PATH) return;
+    if (rush.on) endRush('switch');
+    pathEnd = null;
+    showHome(true);
+    renderCoach(true);
+    // coming back from a result card further down the page: bring the map up first, so the pawn's walk is seen
+    try {
+      const r = $('pathHome').getBoundingClientRect(), vh = window.innerHeight || 0;
+      if (r && (r.top < 0 || r.top > vh * 0.4)) $('pathHome').scrollIntoView({ block: 'start' });
+    } catch (e) {}
+    revealMap(true);
+  }
+  // scroll the pawn's stop into view and, once after a finished stop, walk it on (only while the map is visible)
+  function revealMap(walk) {
+    if (!mapCtl || screen !== 'home') return;
+    const st = S.path;
+    mapCtl.reveal(false);
+    if (walk && st.anim && st.last) {
+      st.anim = false; save();
+      mapCtl.walk(st.last.from, st.last.to, reduceMotion());
+    }
+  }
+  let mapCtl = null;
+  function stopLabel(z, s, stt) {
+    const st = S.path, best = st.done[PATH.key(z, s)];
+    const word = { current: 'current stop', done: 'cleared', open: 'open', jump: 'locked, you can jump ahead', locked: 'locked' }[stt];
+    return 'Stop ' + PATH.num(z, s) + ', ' + ZN(z) + ' zone, ' + word + (best !== undefined ? (stt === 'current' ? ', cleared' : '') + ', best ' + best + ' of ' + PATH.SET : '');
+  }
+  function renderHomeStats() {
+    const prog = PU.progress ? PU.progress.state() : null;
+    $('phXp').textContent = prog ? prog.xp.toLocaleString() : '0';
+    $('phStreak').textContent = prog ? prog.streak : 0;
+  }
+  function renderHome() {
+    if (!PATH) return;
+    if (!mapCtl && PU.pathMap) {
+      mapCtl = PU.pathMap.mount($('pathMap'), PATH, { names: PATH.ZONES.map((z) => ({ name: z.name, range: TR.rangeText(z.tier) })), onStop: tapStop });
+    }
+    const st = S.path, z = st.at[0], s = st.at[1];
+    renderHomeStats();
+    const c = PATH.current(st), res = c ? c.res : [];
+    const n = res.length, first = res.reduce((a, x) => a + x, 0);
+    const done = PATH.isDone(st, z, s), jump = PATH.canJump(st, z, s);
+    $('phStopName').textContent = 'Stop ' + PATH.num(z, s) + ' · ' + ZN(z);
+    $('phStopTxt').textContent = n ? n + '/' + PATH.SET + ' · ' + first + ' first try' : done ? 'Cleared · best ' + st.done[PATH.key(z, s)] + '/' + PATH.SET : '0/' + PATH.SET;
+    $('phBarFill').style.width = (100 * n / PATH.SET).toFixed(1) + '%';
+    $('phBar').setAttribute('aria-valuenow', String(n));
+    $('phBar').setAttribute('aria-valuetext', n + ' of ' + PATH.SET + ' puzzles done, ' + first + ' first try');
+    $('pathGoSub').textContent = n ? 'Continue: puzzle ' + (n + 1) + ' of ' + PATH.SET : jump ? 'Jump ahead: clear it to open ' + ZN(z) : done ? 'Stop ' + PATH.num(z, s) + ' again, a fresh set' : 'Stop ' + PATH.num(z, s) + ': ' + PATH.SET + ' puzzles, ' + PATH.NEED + ' first try to clear';
+    if (mapCtl) mapCtl.update({ at: st.at, status: (zz, ss) => PATH.status(st, zz, ss), locked: (zz) => !st.open.includes(zz), label: stopLabel });
+    renderCoach(false);
+  }
+  const note = (t) => { $('pathNote').textContent = t || ''; };
+  function tapStop(z, s) {
+    const st = S.path, stt = PATH.status(st, z, s);
+    note('');
+    if (stt === 'current') { playPath(); return; }
+    if (stt === 'jump') { offer(z); return; }
+    offer(null);
+    if (stt === 'open' || stt === 'done') {
+      PATH.select(st, z, s); save(); renderHome();
+      note('Stop ' + PATH.num(z, s) + ' selected. Press Solve Puzzles to start.');
+      return;
+    }
+    note('Stop ' + PATH.num(z, s) + ' is locked. ' + (st.open.includes(z) ? 'Clear Stop ' + PATH.num(z, s - 1) + ' first.' : 'Clear the zone below, or jump ahead from Stop ' + PATH.num(z, 0) + '.'));
+  }
+  // Jump ahead: an inline offer under the map (no modal); clearing that one stop opens the whole zone
+  let offerZ = null;
+  function offer(z) {
+    offerZ = z;
+    $('pathOffer').hidden = z === null;
+    if (z === null) return;
+    const t = PATH.ZONES[z].tier;
+    $('pathOfferText').textContent = 'Jump ahead to ' + t.name + ' (' + TR.rangeText(t) + ')? Clear Stop ' + PATH.num(z, 0) + ' with ' + PATH.NEED + ' of ' + PATH.SET +
+      ' solved first try and the whole zone opens. ' + t.blurb;
+    try { $('pathJumpYes').focus({ preventScroll: true }); } catch (e) {}
+  }
+  // the coaches from the Play tab (play.js loads later, so read them when drawing) with a rotating short tip
+  const TIPS = [
+    'Checks, captures, threats: look at all three before you move.', 'First ask what your opponent’s last move wants.',
+    'A piece nobody guards is a target. Count the defenders.', 'Knights love forks. Look for two targets one hop apart.',
+    'Before a sacrifice, find the follow-up, not just the first move.', 'Stuck? Try every check, even the scary-looking ones.',
+    'In the endgame your king is a fighter. Bring it closer.', 'Six of eight first try clears a stop. Take your time.',
+    'A hint shows the move, but here it counts as a miss.', 'A pinned piece can’t really move. Pile up on it.',
+    'Quiet moves win too. Not every winner is a check.', 'Two of your pieces lined up on the king? Look for a discovery.'
+  ];
+  let tipN = Math.floor(Math.random() * TIPS.length);
+  function renderCoach(nextTip) {
+    if (nextTip) tipN++;
+    const list = Array.isArray(PU.coaches) ? PU.coaches : [];
+    const c = list.length ? list[tipN % list.length] : null;
+    $('phAv').innerHTML = c ? c.av : '';   // static SVG faces from play.js, no user data
+    $('phAv').hidden = !c;
+    $('phCoachName').textContent = c ? c.name.replace(/^Coach /, '') + ':' : 'Tip:';
+    $('phTip').textContent = TIPS[tipN % TIPS.length];
+  }
+  // a mode from the home screen: back to the puzzle you left in that mode, or where that mode would start
+  function enterMode(m) {
+    if (!MODES.includes(m)) return;
+    offer(null); note('');
+    if (m === mode && m !== 'rush' && P && cur.mode !== 'path') { showHome(false); renderMode(); syncButtons(); if (booted) ensureBoardVisible(); return; }
+    if (m === mode && m !== 'rush' && !P) { showHome(false); renderMode(); resume(); return; }
+    setMode(m);
+  }
+  function resume() {
+    S.pos = S.trail.length - 1;
+    const last = S.trail[S.pos];
+    if (mode === 'rated' && last && !replayed(last)) open(last); else next(true);
+  }
+
   // ---------- progression panel ----------
   const CORE = ['mateIn1', 'mateIn2', 'backRankMate', 'hangingPiece', 'fork', 'pin', 'skewer', 'discoveredAttack', 'capturingDefender', 'trappedPiece', 'deflection', 'attraction'];
   function weakestThemes() {
@@ -5409,6 +6402,7 @@ label.btn { cursor: pointer; }
     const wk = base ? S.rating - prevPt[1] : 0;
     $('sparkTxt').textContent = 'Rating ' + S.rating + (base && wk ? ' (' + (wk > 0 ? '+' : '−') + Math.abs(wk) + ' this week)' : '');
     $('progMin').textContent = solvedToday + ' today · Rating ' + S.rating;
+    if (screen === 'home' && PATH) renderHomeStats();
     if (m !== 'full') return;
     // theme mastery grid: the core beginner themes plus anything else you've practised
     const th = st.themes;
@@ -5439,11 +6433,28 @@ label.btn { cursor: pointer; }
   });
   $('fbBody').addEventListener('click', (e) => {
     const x = e.target.closest && e.target.closest('[data-tipx]');
-    if (!x) return;
+    if (!x) { if (e.target.closest && e.target.closest('[data-pathx]')) goHome(); return; }
     S.tipOff = 1; save();
     const tip = $('fbTip'); if (tip && tip.remove) tip.remove();
   });
-  $('pzModes').addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
+  $('pzModes').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-mode],button[data-home]');
+    if (!b) return;
+    if (b.dataset.home) goHome(); else setMode(b.dataset.mode);
+  });
+  // the path home screen
+  $('pathGo').addEventListener('click', playPath);
+  $('pathBack').addEventListener('click', goHome);
+  $('homeModes').addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) enterMode(b.dataset.mode); });
+  $('pathJumpYes').addEventListener('click', () => {
+    const z = offerZ;
+    if (z === null || !PATH) return;
+    offer(null);
+    if (PATH.select(S.path, z, 0)) { save(); playPath(); }
+  });
+  $('pathJumpNo').addEventListener('click', () => { offer(null); note(''); });
+  // the coaches' faces come from play.js, which runs after this script
+  window.addEventListener('DOMContentLoaded', () => { if (screen === 'home' && PATH) renderCoach(false); });
   $('themeChips').addEventListener('click', (e) => {
     const b = e.target.closest('.tchip'); if (!b) return;
     const t = b.dataset.t;
@@ -5478,7 +6489,11 @@ label.btn { cursor: pointer; }
   $('masteryGrid').addEventListener('click', (e) => { const b = e.target.closest('.mtile'); if (b) api.practice([b.dataset.theme]); });
   $('weakBtn').addEventListener('click', () => api.practice(weakestThemes()));
   if (PU.progress) PU.progress.onChange(scheduleProg);
-  document.addEventListener('pu:view', (e) => { if (e.detail !== 'puzzles' && rush.on) endRush('left'); });
+  document.addEventListener('pu:view', (e) => {
+    if (e.detail !== 'puzzles' && rush.on) endRush('left');
+    // the map can only scroll to the pawn once it is on screen
+    if (e.detail === 'puzzles' && screen === 'home') setTimeout(() => revealMap(true), 0);
+  });
   // closing or reloading mid-puzzle after a wrong move still records it (then flush progress, whose own pagehide ran first)
   window.addEventListener('pagehide', () => { abandon(); if (PU.progress && PU.progress.flush) PU.progress.flush(); });
 
@@ -5516,17 +6531,21 @@ label.btn { cursor: pointer; }
         for (const k in defaults) S[k] = JSON.parse(JSON.stringify(defaults[k]));
         // the difficulty setting survives a reset; its per-tier results don't
         S.diff = Object.assign(S.diff, { kind: dif.kind, off: dif.off, tier: dif.tier, rated: dif.rated }); normDiff();
+        // the path starts over too, at the Starter zone (rating 400)
+        S.path = null; normPath(); pathEnd = null;
         SEEN = new Set(); SOLVED = new Set(); MISSED = new Set(); FIN = new Set(); unseenN = PUZZLES.length;
         mode = 'rated';
-        save(); resetUI(); showDelta(0); buildChips(); renderMode(); next(true);
+        save(); resetUI(); showDelta(0); buildChips(); renderMode();
+        if (screen === 'home') { ++loadToken; P = null; phase = 'done'; renderHome(); } else next(true);
       });
       $('resetNo').addEventListener('click', resetUI);
     });
   }
   resetUI();
   document.addEventListener('keydown', (e) => {
-    if (e.target.closest && e.target.closest('input,textarea,select,#diffCard')) return;
+    if (e.target.closest && e.target.closest('input,textarea,select,#diffCard,#pathBar,.pz-map')) return;
     if (document.body.dataset.view && document.body.dataset.view !== 'puzzles') return;
+    if (screen === 'home') return;   // the map has its own buttons; the board's shortcuts wait until a puzzle is open
     if ((e.key === 'Enter' || e.key === 'ArrowRight') && !$('nextBtn').hidden) { e.preventDefault(); next(); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
     if (e.key === 'h' || e.key === 'H') hint();
@@ -5547,8 +6566,12 @@ label.btn { cursor: pointer; }
     // the difficulty setting: { kind: 'offset' | 'tier', off, tier, rated }
     difficulty: () => ({ kind: S.diff.kind, off: S.diff.off, tier: S.diff.tier, rated: S.diff.rated }),
     count: () => PUZZLES.length,
+    // the puzzle path: a copy of its saved state; open the map; play the pawn's stop
+    path: () => (PATH ? JSON.parse(JSON.stringify(S.path)) : null),
+    home: () => goHome(),
+    playPath: () => playPath(),
     // read-only peek for the headless smoke test (src/tools/puzzle-smoke.js)
-    _debug: () => ({ P, step, phase, mode, cur: Object.assign({}, cur), rush: { on: rush.on, score: rush.score, strikes: rush.strikes }, S })
+    _debug: () => ({ P, step, phase, mode, screen, pathEnd, cur: Object.assign({}, cur), rush: { on: rush.on, score: rush.score, strikes: rush.strikes }, S })
   };
   PU.puzzles = api;
 
@@ -5565,9 +6588,8 @@ label.btn { cursor: pointer; }
   if (mode === 'practice' && !S.pthemes.length) S.pthemes = weakestThemes().map(pz.chipOf);
   buildChips(); buildDiff();
   renderStats(); renderMode(); renderProg();
-  S.pos = S.trail.length - 1;
-  const last = S.trail[S.pos];
-  if (mode === 'rated' && last && !replayed(last)) open(last); else next(true);
+  // the Puzzles tab opens on the path map; the board (and a puzzle) waits until you pick a stop or a mode
+  if (PATH) { phase = 'done'; showHome(true); syncButtons(); revealMap(false); } else resume();
   booted = true;
 })();
 
@@ -7293,6 +8315,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     }
   ];
   const COACH = Object.fromEntries(COACHES.map((c) => [c.id, c]));
+  // the Puzzles path's tip bubble shows the same coaches (name and face only)
+  window.PU.coaches = COACHES.map((c) => ({ id: c.id, name: c.name, av: c.av }));
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
   const coach = () => COACH[cfg.coachId] || COACHES[0];
   // the coach's opening words for a classification ("Oh no, that’s a blunder.")

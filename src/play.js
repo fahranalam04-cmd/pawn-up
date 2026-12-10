@@ -1318,6 +1318,8 @@
     }
   ];
   const COACH = Object.fromEntries(COACHES.map((c) => [c.id, c]));
+  // the Puzzles path's tip bubble shows the same coaches (name and face only)
+  window.PU.coaches = COACHES.map((c) => ({ id: c.id, name: c.name, av: c.av }));
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
   const coach = () => COACH[cfg.coachId] || COACHES[0];
   // the coach's opening words for a classification ("Oh no, that’s a blunder.")

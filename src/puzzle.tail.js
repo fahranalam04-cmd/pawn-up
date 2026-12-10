@@ -89,6 +89,11 @@
     if (!S.lkeys || typeof S.lkeys !== 'object') S.lkeys = {};
   }
   normDiff();
+  // The puzzle path (src/path.js), saved as S.path in this same key. Older saves have none: they get the default for their
+  // rating (start in the zone of their tier, earlier zones open to replay). Ids the pool no longer has are dropped.
+  const PATH = PU.path && PU.path.ZONES && PU.path.ZONES.length && TR ? PU.path : null;
+  function normPath() { if (PATH) S.path = PATH.norm(S.path, S.rating, known); }
+  normPath();
   const save = () => {
     S.seen = [...SEEN]; S.solved = [...SOLVED]; S.missed = [...MISSED]; S.fin = [...FIN];
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
@@ -126,6 +131,9 @@
   let deltaTimer = null, loadToken = 0;
   let mode = MODES.includes(S.pmode) && S.pmode !== 'rush' ? S.pmode : 'rated';
   let dailyOff = 0, reviewIdle = false;
+  // screen: 'home' (the path map) or 'board'. mode 'path' = playing a path stop (never saved as S.pmode).
+  // pathEnd: the result of the stop that just ended (shown on the board until you go back to the map).
+  let screen = 'board', pathEnd = null;
   const pset = { n: 0, clean: 0 };
   const rush = { on: false, end: 0, score: 0, strikes: 0, k: 0, ids: new Set(), R: 0, timer: null, recent: [], newBest: false };
   // cur.unr: a ladder puzzle played as unrated practice (the Rated tab, but your rating doesn't move)
@@ -157,7 +165,7 @@
       const vh = window.innerHeight || document.documentElement.clientHeight || 0;
       const shown = Math.min(r.bottom, vh) - Math.max(r.top, 0);
       if (shown >= Math.min(r.height, vh) * 0.6) return;   // already (mostly) in view: never jerk the page
-      const target = $('pzModes') || el;
+      const target = (mode === 'path' ? $('pathBar') : $('pzModes')) || el;
       target.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
     } catch (e) {}
   }
@@ -224,8 +232,8 @@
     $('turnChip').innerHTML = '<span class="pc ' + player + 'k"></span>';
     $('turnText').textContent = side + ' to move';
     const theme = cur.mode === 'practice' ? (S.pthemes.find((t) => pz.matches(p, t)) || null) : null;
-    $('goalText').textContent = cur.mode === 'rated' || cur.mode === 'rush' ? plainGoal(p) : (theme ? pz.labelOf(theme) + ' · ' : '') + goalOf(p);
-    $('pzNum').textContent = cur.mode === 'rush' ? 'Rush #' + rush.k : cur.daily ? 'Daily · ' + prettyDay(cur.daily)
+    $('goalText').textContent = cur.mode === 'rated' || cur.mode === 'rush' || cur.mode === 'path' ? plainGoal(p) : (theme ? pz.labelOf(theme) + ' · ' : '') + goalOf(p);
+    $('pzNum').textContent = cur.mode === 'rush' ? 'Rush #' + rush.k : cur.mode === 'path' ? pathHeader() : cur.daily ? 'Daily · ' + prettyDay(cur.daily)
       : cur.mode === 'practice' && !cur.replay ? 'Practice · ' + p.rating : cur.mode === 'review' && !cur.replay ? 'Review · ' + p.rating
       : cur.unr ? 'Unrated · ' + p.rating : 'Rated ' + p.rating;
     // every puzzle names its tier (on the Lichess puzzle rating scale)
@@ -266,6 +274,7 @@
         const e = S.review[p.id];
         setFeedback('neutral', 'Review: you missed this one before', opp + (e ? ' Solve it cleanly to space it out further (step ' + (e[0] + 1) + ' of 5).' : ''));
       } else if (cur.mode === 'rush') setFeedback('neutral', 'Your move', opp);
+      else if (cur.mode === 'path') setFeedback('neutral', 'Your move', opp + ' Unrated: path puzzles earn points, your rating stays ' + S.rating + '.');
       else if (cur.daily) setFeedback('neutral', 'Daily puzzle · ' + prettyDay(cur.daily), opp + ' Unrated.');
       else if (cur.unr) setFeedback('neutral', 'Your move', opp + ' ' + TR.tierOf(p.rating).name + ' level, unrated: your rating won’t change.');
       else setFeedback('neutral', 'Your move', opp + newHereTip());
@@ -327,9 +336,11 @@
     $('skipBtn').hidden = !playing;
     $('nextBtn').hidden = playing;
     $('nextBtn').textContent = mode === 'rush' && !rush.on ? 'Start rush' : mode === 'review' && reviewIdle ? 'Go to rated puzzles'
-      : mode === 'daily' && !S.trail.slice(S.pos + 1).length ? 'Earlier daily puzzle' : 'Next puzzle';
-    $('prevBtn').disabled = rush.on || (P ? S.pos <= 0 : !S.trail.length);
-    $('fwdBtn').disabled = rush.on;
+      : mode === 'path' ? (pathEnd ? 'Back to map' : 'Next puzzle') : mode === 'daily' && !S.trail.slice(S.pos + 1).length ? 'Earlier daily puzzle' : 'Next puzzle';
+    // a path stop runs forward only (its puzzles stay out of the Back/Next history)
+    $('prevBtn').disabled = rush.on || mode === 'path' || (P ? S.pos <= 0 : !S.trail.length);
+    $('fwdBtn').disabled = rush.on || mode === 'path';
+    if (mode === 'path') renderPathBar();
     renderStats();
   }
 
@@ -398,6 +409,7 @@
       });
       toastEvents(ev);
     }
+    if (cur.mode === 'path' && !cur.replay) pathResult(clean, ev);
     renderMode();
     return ev;
   }
@@ -408,6 +420,7 @@
   function touch(miss) {
     if (!P) return;
     FIN.add(P.id);
+    pathMiss();
     if (miss && !(cur.mode === 'review' && !cur.replay && !cur.retry)) pz.reviewMiss(S.review, P.id, today());
     save();
   }
@@ -439,6 +452,9 @@
     const due = dueCount();
     $('dueBadge').hidden = !due;
     $('dueBadge').textContent = due;
+    $('dueBadge2').hidden = !due;
+    $('dueBadge2').textContent = due;
+    $('hmRated').textContent = String(S.rating);
   }
 
   // ---------- moves ----------
@@ -535,11 +551,11 @@
       extra = '<p class="set-done">Set of 10 done: ' + pset.clean + ' solved first try. Keep going for another set.</p>';
       pset.n = 0; pset.clean = 0;
     }
-    setFeedback('good', title, explainBody() + extra);
+    setFeedback('good', title, pathCard() + explainBody() + extra);
     syncButtons();
     renderMode();
-    // Zen: straight on to the next one
-    if (dm() === 'zen' && (cur.mode === 'rated' || cur.mode === 'practice' || cur.mode === 'review')) later(400, next);
+    // Zen: straight on to the next one (a path stop stops at its result)
+    if (dm() === 'zen' && (cur.mode === 'rated' || cur.mode === 'practice' || cur.mode === 'review' || (cur.mode === 'path' && !pathEnd))) later(400, next);
   }
 
   function showSolution() {
@@ -561,7 +577,7 @@
     const playNext = () => {
       if (i >= P.moves.length) {
         if (inRush) { later(500, rushAfter); return; }
-        setFeedback('eye', 'Here’s how it works', explainBody()); syncButtons(); return;
+        setFeedback('eye', 'Here’s how it works', pathCard() + explainBody()); syncButtons(); return;
       }
       const mv = game.move(parseUci(P.moves[i]));
       lastMove = { from: mv.from, to: mv.to };
@@ -577,6 +593,7 @@
     if (!exp) return;
     if (!hinted && !failed) hinted = true;
     if (!FIN.has(P.id)) touch(false);
+    else if (cur.mode === 'path') { pathMiss(); save(); }
     hintLevel = 2;
     hintSq = [exp.from, exp.to];
     render();
@@ -663,6 +680,7 @@
   function next(fresh) {
     // in a rush, Next after a finished puzzle goes through the strike check (a third strike ends the rush)
     if (rush.on) { if (phase === 'play') skipRush(); else if (phase !== 'busy') rushAfter(); return; }
+    if (mode === 'path') { pathNext(); return; }
     // skipping a review puzzle: it goes behind the others for now
     const skippedReview = cur.mode === 'review' && !cur.replay && !cur.retry && P && !recorded ? P.id : null;
     if (skippedReview) S.revRecent = S.revRecent.filter((x) => x !== skippedReview).concat(skippedReview).slice(-6);
@@ -709,10 +727,18 @@
     }
     load(n, ctx);
   }
+  // nothing loaded yet (the tab opened on the path map): show the starting position instead of an empty board
+  function idleBoard(title, goal) {
+    if (P) return;
+    game = new Chess(); player = 'w'; lastMove = null; mark = null; hintSq = [];
+    $('turnText').textContent = title; $('goalText').textContent = goal; $('pzNum').textContent = ''; $('pzTier').hidden = true;
+    render({ animate: false });
+  }
   function reviewDone() {
     reviewIdle = true;
     ++loadToken;
     phase = 'done';
+    idleBoard('Review', 'Nothing due right now.');
     const capped = S.revDay.n >= pz.REVIEW_CAP;
     const later2 = Object.keys(S.review).filter(known).map((id) => S.review[id][1]).sort((a, b) => a - b)[0];
     const when = later2 === undefined ? '' : later2 <= today() ? ' More are waiting for tomorrow.' : ' Next one due ' + prettyDay(pz.keyOfNum(later2)) + '.';
@@ -721,7 +747,7 @@
     syncButtons(); renderMode();
   }
   function back() {
-    if (phase === 'busy' || rush.on) return;
+    if (phase === 'busy' || rush.on || mode === 'path' || screen === 'home') return;
     // from an "all done" screen, step back onto the last puzzle in the trail
     if (!P && S.trail.length) { S.pos = S.trail.length - 1; open(S.trail[S.pos]); return; }
     if (S.pos <= 0) return;
@@ -741,6 +767,8 @@
     opts = opts || {};
     if (!MODES.includes(m)) return;
     if (rush.on && m !== 'rush') endRush('switch');
+    pathEnd = null;
+    showHome(false);
     if (opts.themes && opts.themes.length) {
       // themes with no puzzles in this set are dropped (if none is left, the weakest themes are used)
       const list = [...new Set(opts.themes.map(pz.chipOf))].filter((t) => countFor(t) > 0);
@@ -756,6 +784,7 @@
     if (m === 'rush') {
       // wait for Start; leave the board as it is
       abandon(); ++loadToken; phase = 'done';
+      idleBoard('Puzzle Rush', 'Press Start rush.');
       ensureBoardVisible();
       setFeedback('neutral', 'Puzzle Rush', '<p>Solve as many as you can in 3 minutes. They start easy and get harder. Three wrong moves and it’s over. Unrated.</p>');
       syncButtons();
@@ -782,8 +811,10 @@
   function renderMode() {
     VIEW.dataset.mode = mode;
     renderDiff();
-    document.querySelectorAll('#pzModes button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-    $('modeCard').hidden = mode === 'rated';
+    document.querySelectorAll('#pzModes button[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+    $('modeCard').hidden = mode === 'rated' || mode === 'path';
+    $('pzModes').hidden = mode === 'path';
+    $('pathBar').hidden = mode !== 'path';
     $('practiceBox').hidden = mode !== 'practice';
     $('reviewBox').hidden = mode !== 'review';
     $('rushBox').hidden = mode !== 'rush';
@@ -866,6 +897,199 @@
     if (changed && mode === 'rated' && !rush.on) next(true);
   }
 
+  // ---------- the puzzle path: the Puzzles home screen (logic in path.js, drawing in path.map.js) ----------
+  const ZN = (z) => PATH.ZONES[z].name;
+  // the board's path puzzle is the one the saved set is waiting for (so a result never lands on the wrong set)
+  const pathOwns = () => { const c = PATH && S.path.cur; return !!(c && P && c.ids[c.res.length] === P.id); };
+  function pathHeader() {
+    const c = S.path && S.path.cur;
+    if (!PATH || !c) return 'Path';
+    return ZN(c.z) + ' · Stop ' + PATH.num(c.z, c.s) + ' · ' + Math.min(c.res.length + 1, PATH.SET) + '/' + PATH.SET;
+  }
+  // a wrong move or a hint: this puzzle is a miss for the stop, saved now so a reload can't take it back
+  function pathMiss() { if (cur.mode === 'path' && !cur.replay && pathOwns()) PATH.markMiss(S.path); }
+  function pathResult(clean, ev) {
+    if (!pathOwns()) return;
+    const xp = (ev || []).reduce((n, e) => n + (e.type === 'xp' ? e.amount : 0), 0);
+    const r = PATH.result(S.path, clean, xp);
+    if (r) pathEnd = r;
+    save();
+  }
+  // the bar above the board while you play a stop: back to the map, where you are, and a dot per puzzle
+  function renderPathBar() {
+    if (!PATH) return;
+    const c = S.path.cur, e = pathEnd;
+    const z = e ? e.z : c ? c.z : S.path.at[0], s = e ? e.s : c ? c.s : S.path.at[1];
+    const res = e ? e.res : c ? c.res : [];
+    const k = e ? PATH.SET : Math.min(PATH.SET, res.length + (recorded ? 0 : 1));
+    $('pathBarZone').textContent = ZN(z) + ' · Stop ' + PATH.num(z, s);
+    $('pathBarStop').textContent = e ? (e.ok ? 'Cleared · ' : 'Not cleared · ') + e.n + '/' + PATH.SET + ' first try' : 'Puzzle ' + k + ' of ' + PATH.SET + ' · ' + res.reduce((a, x) => a + x, 0) + ' first try';
+    let dots = '';
+    for (let i = 0; i < PATH.SET; i++) dots += '<i class="' + (i < res.length ? (res[i] ? 'ok' : 'miss') : i === res.length && !e ? 'now' : '') + '"></i>';
+    $('pathDots').innerHTML = dots;
+  }
+  // the result card after the 8th puzzle (in the feedback card: never a modal)
+  function pathCard() {
+    const e = pathEnd;
+    if (!e || cur.mode !== 'path') return '';
+    const nm = 'Stop ' + PATH.num(e.z, e.s);
+    const moved = e.to[0] !== e.from[0] || e.to[1] !== e.from[1];
+    const more = e.ok ? (moved ? 'Your pawn moves on to Stop ' + PATH.num(e.to[0], e.to[1]) + (e.to[0] !== e.z ? ', the start of the ' + ZN(e.to[0]) + ' zone.' : '.') : e.z === PATH.ZONES.length - 1 && e.s === PATH.ZONES[e.z].stops - 1 ? 'You reached the summit!' : 'Pick your next stop on the map.')
+      : 'A clear needs ' + PATH.NEED + ' of ' + PATH.SET + ' first try (a hint, a wrong move or the solution is a miss). Try again with a fresh set.';
+    return '<div class="path-result ' + (e.ok ? 'ok' : 'no') + '"><b>' + esc(e.ok ? nm + ' cleared!' : nm + ' not cleared') + '</b>' +
+      '<p class="pr-n"><span>' + e.n + ' of ' + PATH.SET + ' first try</span><span>+' + e.xp + ' XP</span></p><p>' + esc(more) + '</p>' +
+      '<button type="button" class="btn primary" data-pathx="map">Back to map</button></div>';
+  }
+  function loadPath() {
+    const c = PATH.current(S.path);
+    const p = c && BY_ID[c.ids[c.res.length]];
+    if (!p) { goHome(); return; }
+    mode = 'path'; showHome(false); renderMode();
+    load(p, { mode: 'path' });
+  }
+  // Solve Puzzles: carry on with the puzzle you left, or the next one of this stop's set (a new set if there is none)
+  function playPath() {
+    if (!PATH) return;
+    if (rush.on) endRush('switch');
+    offer(null);
+    const c0 = PATH.current(S.path);
+    if (c0 && P && cur.mode === 'path' && !cur.replay && !recorded && P.id === c0.ids[c0.res.length]) {
+      mode = 'path'; pathEnd = null; showHome(false); renderMode(); syncButtons(); return;
+    }
+    abandon();   // a puzzle left after a wrong move is recorded first
+    pathEnd = null;
+    if (!PATH.current(S.path)) PATH.start(S.path, { pool: PUZZLES, seen: seenFn, rng: Math.random });
+    save();
+    loadPath();
+  }
+  // Next / Skip in a stop: an unfinished puzzle counts as a miss; after the 8th, back to the map
+  function pathNext() {
+    if (P && !recorded && cur.mode === 'path' && !cur.replay && (phase === 'play' || phase === 'busy')) {
+      ++loadToken; failed = true; phase = 'done';
+      finish(false);
+      if (pathEnd) { setFeedback('bad', 'Skipped', pathCard()); syncButtons(); return; }
+    } else abandon();
+    if (pathEnd || !PATH.current(S.path)) { goHome(); return; }
+    loadPath();
+  }
+  function showHome(on) {
+    if (!PATH) on = false;
+    screen = on ? 'home' : 'board';
+    VIEW.dataset.screen = screen;
+    $('pathHome').hidden = !on;
+    if (on) renderHome();
+  }
+  function goHome() {
+    if (!PATH) return;
+    if (rush.on) endRush('switch');
+    pathEnd = null;
+    showHome(true);
+    renderCoach(true);
+    // coming back from a result card further down the page: bring the map up first, so the pawn's walk is seen
+    try {
+      const r = $('pathHome').getBoundingClientRect(), vh = window.innerHeight || 0;
+      if (r && (r.top < 0 || r.top > vh * 0.4)) $('pathHome').scrollIntoView({ block: 'start' });
+    } catch (e) {}
+    revealMap(true);
+  }
+  // scroll the pawn's stop into view and, once after a finished stop, walk it on (only while the map is visible)
+  function revealMap(walk) {
+    if (!mapCtl || screen !== 'home') return;
+    const st = S.path;
+    mapCtl.reveal(false);
+    if (walk && st.anim && st.last) {
+      st.anim = false; save();
+      mapCtl.walk(st.last.from, st.last.to, reduceMotion());
+    }
+  }
+  let mapCtl = null;
+  function stopLabel(z, s, stt) {
+    const st = S.path, best = st.done[PATH.key(z, s)];
+    const word = { current: 'current stop', done: 'cleared', open: 'open', jump: 'locked, you can jump ahead', locked: 'locked' }[stt];
+    return 'Stop ' + PATH.num(z, s) + ', ' + ZN(z) + ' zone, ' + word + (best !== undefined ? (stt === 'current' ? ', cleared' : '') + ', best ' + best + ' of ' + PATH.SET : '');
+  }
+  function renderHomeStats() {
+    const prog = PU.progress ? PU.progress.state() : null;
+    $('phXp').textContent = prog ? prog.xp.toLocaleString() : '0';
+    $('phStreak').textContent = prog ? prog.streak : 0;
+  }
+  function renderHome() {
+    if (!PATH) return;
+    if (!mapCtl && PU.pathMap) {
+      mapCtl = PU.pathMap.mount($('pathMap'), PATH, { names: PATH.ZONES.map((z) => ({ name: z.name, range: TR.rangeText(z.tier) })), onStop: tapStop });
+    }
+    const st = S.path, z = st.at[0], s = st.at[1];
+    renderHomeStats();
+    const c = PATH.current(st), res = c ? c.res : [];
+    const n = res.length, first = res.reduce((a, x) => a + x, 0);
+    const done = PATH.isDone(st, z, s), jump = PATH.canJump(st, z, s);
+    $('phStopName').textContent = 'Stop ' + PATH.num(z, s) + ' · ' + ZN(z);
+    $('phStopTxt').textContent = n ? n + '/' + PATH.SET + ' · ' + first + ' first try' : done ? 'Cleared · best ' + st.done[PATH.key(z, s)] + '/' + PATH.SET : '0/' + PATH.SET;
+    $('phBarFill').style.width = (100 * n / PATH.SET).toFixed(1) + '%';
+    $('phBar').setAttribute('aria-valuenow', String(n));
+    $('phBar').setAttribute('aria-valuetext', n + ' of ' + PATH.SET + ' puzzles done, ' + first + ' first try');
+    $('pathGoSub').textContent = n ? 'Continue: puzzle ' + (n + 1) + ' of ' + PATH.SET : jump ? 'Jump ahead: clear it to open ' + ZN(z) : done ? 'Stop ' + PATH.num(z, s) + ' again, a fresh set' : 'Stop ' + PATH.num(z, s) + ': ' + PATH.SET + ' puzzles, ' + PATH.NEED + ' first try to clear';
+    if (mapCtl) mapCtl.update({ at: st.at, status: (zz, ss) => PATH.status(st, zz, ss), locked: (zz) => !st.open.includes(zz), label: stopLabel });
+    renderCoach(false);
+  }
+  const note = (t) => { $('pathNote').textContent = t || ''; };
+  function tapStop(z, s) {
+    const st = S.path, stt = PATH.status(st, z, s);
+    note('');
+    if (stt === 'current') { playPath(); return; }
+    if (stt === 'jump') { offer(z); return; }
+    offer(null);
+    if (stt === 'open' || stt === 'done') {
+      PATH.select(st, z, s); save(); renderHome();
+      note('Stop ' + PATH.num(z, s) + ' selected. Press Solve Puzzles to start.');
+      return;
+    }
+    note('Stop ' + PATH.num(z, s) + ' is locked. ' + (st.open.includes(z) ? 'Clear Stop ' + PATH.num(z, s - 1) + ' first.' : 'Clear the zone below, or jump ahead from Stop ' + PATH.num(z, 0) + '.'));
+  }
+  // Jump ahead: an inline offer under the map (no modal); clearing that one stop opens the whole zone
+  let offerZ = null;
+  function offer(z) {
+    offerZ = z;
+    $('pathOffer').hidden = z === null;
+    if (z === null) return;
+    const t = PATH.ZONES[z].tier;
+    $('pathOfferText').textContent = 'Jump ahead to ' + t.name + ' (' + TR.rangeText(t) + ')? Clear Stop ' + PATH.num(z, 0) + ' with ' + PATH.NEED + ' of ' + PATH.SET +
+      ' solved first try and the whole zone opens. ' + t.blurb;
+    try { $('pathJumpYes').focus({ preventScroll: true }); } catch (e) {}
+  }
+  // the coaches from the Play tab (play.js loads later, so read them when drawing) with a rotating short tip
+  const TIPS = [
+    'Checks, captures, threats: look at all three before you move.', 'First ask what your opponent’s last move wants.',
+    'A piece nobody guards is a target. Count the defenders.', 'Knights love forks. Look for two targets one hop apart.',
+    'Before a sacrifice, find the follow-up, not just the first move.', 'Stuck? Try every check, even the scary-looking ones.',
+    'In the endgame your king is a fighter. Bring it closer.', 'Six of eight first try clears a stop. Take your time.',
+    'A hint shows the move, but here it counts as a miss.', 'A pinned piece can’t really move. Pile up on it.',
+    'Quiet moves win too. Not every winner is a check.', 'Two of your pieces lined up on the king? Look for a discovery.'
+  ];
+  let tipN = Math.floor(Math.random() * TIPS.length);
+  function renderCoach(nextTip) {
+    if (nextTip) tipN++;
+    const list = Array.isArray(PU.coaches) ? PU.coaches : [];
+    const c = list.length ? list[tipN % list.length] : null;
+    $('phAv').innerHTML = c ? c.av : '';   // static SVG faces from play.js, no user data
+    $('phAv').hidden = !c;
+    $('phCoachName').textContent = c ? c.name.replace(/^Coach /, '') + ':' : 'Tip:';
+    $('phTip').textContent = TIPS[tipN % TIPS.length];
+  }
+  // a mode from the home screen: back to the puzzle you left in that mode, or where that mode would start
+  function enterMode(m) {
+    if (!MODES.includes(m)) return;
+    offer(null); note('');
+    if (m === mode && m !== 'rush' && P && cur.mode !== 'path') { showHome(false); renderMode(); syncButtons(); if (booted) ensureBoardVisible(); return; }
+    if (m === mode && m !== 'rush' && !P) { showHome(false); renderMode(); resume(); return; }
+    setMode(m);
+  }
+  function resume() {
+    S.pos = S.trail.length - 1;
+    const last = S.trail[S.pos];
+    if (mode === 'rated' && last && !replayed(last)) open(last); else next(true);
+  }
+
   // ---------- progression panel ----------
   const CORE = ['mateIn1', 'mateIn2', 'backRankMate', 'hangingPiece', 'fork', 'pin', 'skewer', 'discoveredAttack', 'capturingDefender', 'trappedPiece', 'deflection', 'attraction'];
   function weakestThemes() {
@@ -910,6 +1134,7 @@
     const wk = base ? S.rating - prevPt[1] : 0;
     $('sparkTxt').textContent = 'Rating ' + S.rating + (base && wk ? ' (' + (wk > 0 ? '+' : '−') + Math.abs(wk) + ' this week)' : '');
     $('progMin').textContent = solvedToday + ' today · Rating ' + S.rating;
+    if (screen === 'home' && PATH) renderHomeStats();
     if (m !== 'full') return;
     // theme mastery grid: the core beginner themes plus anything else you've practised
     const th = st.themes;
@@ -940,11 +1165,28 @@
   });
   $('fbBody').addEventListener('click', (e) => {
     const x = e.target.closest && e.target.closest('[data-tipx]');
-    if (!x) return;
+    if (!x) { if (e.target.closest && e.target.closest('[data-pathx]')) goHome(); return; }
     S.tipOff = 1; save();
     const tip = $('fbTip'); if (tip && tip.remove) tip.remove();
   });
-  $('pzModes').addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
+  $('pzModes').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-mode],button[data-home]');
+    if (!b) return;
+    if (b.dataset.home) goHome(); else setMode(b.dataset.mode);
+  });
+  // the path home screen
+  $('pathGo').addEventListener('click', playPath);
+  $('pathBack').addEventListener('click', goHome);
+  $('homeModes').addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) enterMode(b.dataset.mode); });
+  $('pathJumpYes').addEventListener('click', () => {
+    const z = offerZ;
+    if (z === null || !PATH) return;
+    offer(null);
+    if (PATH.select(S.path, z, 0)) { save(); playPath(); }
+  });
+  $('pathJumpNo').addEventListener('click', () => { offer(null); note(''); });
+  // the coaches' faces come from play.js, which runs after this script
+  window.addEventListener('DOMContentLoaded', () => { if (screen === 'home' && PATH) renderCoach(false); });
   $('themeChips').addEventListener('click', (e) => {
     const b = e.target.closest('.tchip'); if (!b) return;
     const t = b.dataset.t;
@@ -979,7 +1221,11 @@
   $('masteryGrid').addEventListener('click', (e) => { const b = e.target.closest('.mtile'); if (b) api.practice([b.dataset.theme]); });
   $('weakBtn').addEventListener('click', () => api.practice(weakestThemes()));
   if (PU.progress) PU.progress.onChange(scheduleProg);
-  document.addEventListener('pu:view', (e) => { if (e.detail !== 'puzzles' && rush.on) endRush('left'); });
+  document.addEventListener('pu:view', (e) => {
+    if (e.detail !== 'puzzles' && rush.on) endRush('left');
+    // the map can only scroll to the pawn once it is on screen
+    if (e.detail === 'puzzles' && screen === 'home') setTimeout(() => revealMap(true), 0);
+  });
   // closing or reloading mid-puzzle after a wrong move still records it (then flush progress, whose own pagehide ran first)
   window.addEventListener('pagehide', () => { abandon(); if (PU.progress && PU.progress.flush) PU.progress.flush(); });
 
@@ -1017,17 +1263,21 @@
         for (const k in defaults) S[k] = JSON.parse(JSON.stringify(defaults[k]));
         // the difficulty setting survives a reset; its per-tier results don't
         S.diff = Object.assign(S.diff, { kind: dif.kind, off: dif.off, tier: dif.tier, rated: dif.rated }); normDiff();
+        // the path starts over too, at the Starter zone (rating 400)
+        S.path = null; normPath(); pathEnd = null;
         SEEN = new Set(); SOLVED = new Set(); MISSED = new Set(); FIN = new Set(); unseenN = PUZZLES.length;
         mode = 'rated';
-        save(); resetUI(); showDelta(0); buildChips(); renderMode(); next(true);
+        save(); resetUI(); showDelta(0); buildChips(); renderMode();
+        if (screen === 'home') { ++loadToken; P = null; phase = 'done'; renderHome(); } else next(true);
       });
       $('resetNo').addEventListener('click', resetUI);
     });
   }
   resetUI();
   document.addEventListener('keydown', (e) => {
-    if (e.target.closest && e.target.closest('input,textarea,select,#diffCard')) return;
+    if (e.target.closest && e.target.closest('input,textarea,select,#diffCard,#pathBar,.pz-map')) return;
     if (document.body.dataset.view && document.body.dataset.view !== 'puzzles') return;
+    if (screen === 'home') return;   // the map has its own buttons; the board's shortcuts wait until a puzzle is open
     if ((e.key === 'Enter' || e.key === 'ArrowRight') && !$('nextBtn').hidden) { e.preventDefault(); next(); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
     if (e.key === 'h' || e.key === 'H') hint();
@@ -1048,8 +1298,12 @@
     // the difficulty setting: { kind: 'offset' | 'tier', off, tier, rated }
     difficulty: () => ({ kind: S.diff.kind, off: S.diff.off, tier: S.diff.tier, rated: S.diff.rated }),
     count: () => PUZZLES.length,
+    // the puzzle path: a copy of its saved state; open the map; play the pawn's stop
+    path: () => (PATH ? JSON.parse(JSON.stringify(S.path)) : null),
+    home: () => goHome(),
+    playPath: () => playPath(),
     // read-only peek for the headless smoke test (src/tools/puzzle-smoke.js)
-    _debug: () => ({ P, step, phase, mode, cur: Object.assign({}, cur), rush: { on: rush.on, score: rush.score, strikes: rush.strikes }, S })
+    _debug: () => ({ P, step, phase, mode, screen, pathEnd, cur: Object.assign({}, cur), rush: { on: rush.on, score: rush.score, strikes: rush.strikes }, S })
   };
   PU.puzzles = api;
 
@@ -1066,8 +1320,7 @@
   if (mode === 'practice' && !S.pthemes.length) S.pthemes = weakestThemes().map(pz.chipOf);
   buildChips(); buildDiff();
   renderStats(); renderMode(); renderProg();
-  S.pos = S.trail.length - 1;
-  const last = S.trail[S.pos];
-  if (mode === 'rated' && last && !replayed(last)) open(last); else next(true);
+  // the Puzzles tab opens on the path map; the board (and a puzzle) waits until you pick a stop or a mode
+  if (PATH) { phase = 'done'; showHome(true); syncButtons(); revealMap(false); } else resume();
   booted = true;
 })();

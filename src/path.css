@@ -1,0 +1,228 @@
+/* path.css: the Puzzles home screen (the puzzle path) and its map. The map is drawn by src/path.map.js; every colour it
+   uses is a variable here, dusk tones in the dark theme and daylight in the light one. Tokens from style.css. */
+:root {
+  --pm-sky: #1f2b27; --pm-edge: rgba(255, 255, 255, .1); --pm-sh: rgba(0, 0, 0, .24);
+  --pm-g0: #3e5d35; --pm-g1: #3a5a37; --pm-g2: #2f4d34; --pm-g3: #4a5d36; --pm-g4: #365a47; --pm-g5: #535a45; --pm-g6: #4c5359; --pm-g7: #8f9ca6;
+  --pm-leaf: #5d9445; --pm-leaf-d: #3d6b33; --pm-leaf-l: #93c86a; --pm-trunk: #6b4f36; --pm-fruit: #e0794f;
+  --pm-pine: #3d7048; --pm-pine-d: #29513a; --pm-hill: #557a3f; --pm-hill-d: #3f5f30; --pm-hill-l: rgba(255, 255, 255, .16);
+  --pm-rock: #8d918a; --pm-rock-d: #61655f; --pm-rock-l: #b9bcb3; --pm-mt: #6f7985; --pm-mt-d: #4f5864; --pm-snow: #e9eff3; --pm-snow-d: #b8c4cc;
+  --pm-water: #3c7d98; --pm-water-l: #8cc4d6; --pm-bank: #5f6346; --pm-fl: #f0c24b; --pm-fl2: #e88a78;
+  --pm-trail: #8a7553; --pm-trail-e: #5c4c35; --pm-trail-l: #c9b48a;
+  --pm-st: #ebecd0; --pm-st-side: #a3a683; --pm-st-edge: #ffffff; --pm-ink: #3c4a33;
+  --pm-done: #81b64c; --pm-done-d: #4e7a32; --pm-done-l: #c2e894;
+  --pm-lock: #7d847e; --pm-lock-d: #555b56; --pm-lock-ink: #343935; --pm-fog: rgba(18, 22, 20, .46);
+  --pm-ribbon: #3f6a37; --pm-ribbon-d: #2c4d27; --pm-ribbon-dd: #1d331a; --pm-ribbon-l: rgba(255, 255, 255, .22); --pm-ribbon-x: #5b615c; --pm-ribbon-xd: #434844;
+  --pm-pawn: #f7f5ee; --pm-pawn-d: #d5cfc1; --pm-pawn-ink: #23211d; --pm-pole: #d9d5c8; --pm-gem: #e6b54a; --pm-gem-d: #b9822b;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --pm-sky: #dcecee; --pm-edge: rgba(255, 255, 255, .55); --pm-sh: rgba(40, 50, 30, .2);
+    --pm-g0: #a9d07c; --pm-g1: #9fcb7e; --pm-g2: #86b874; --pm-g3: #b9cd82; --pm-g4: #9fcfa6; --pm-g5: #c7c2a2; --pm-g6: #b3bac2; --pm-g7: #eef3f6;
+    --pm-leaf: #5e9c45; --pm-leaf-d: #457a33; --pm-leaf-l: #a6da7e; --pm-trunk: #8a6646; --pm-fruit: #e26a3f;
+    --pm-pine: #3f7d4d; --pm-pine-d: #2c5e3a; --pm-hill: #8dbb62; --pm-hill-d: #6d9b48; --pm-hill-l: rgba(255, 255, 255, .45);
+    --pm-rock: #a9aca4; --pm-rock-d: #7d8079; --pm-rock-l: #dcdfd7; --pm-mt: #8a96a3; --pm-mt-d: #6a7684; --pm-snow: #ffffff; --pm-snow-d: #cdd8df;
+    --pm-water: #5aa6c4; --pm-water-l: #d2eef6; --pm-bank: #b8a678;
+    --pm-trail: #dcc493; --pm-trail-e: #ad9262; --pm-trail-l: #f6ead0;
+    --pm-st: #f7f7e6; --pm-st-side: #bfc19c; --pm-ink: #3c4a33;
+    --pm-done: #74ab40; --pm-done-d: #4d7a30;
+    --pm-lock: #a7ada8; --pm-lock-d: #858b86; --pm-lock-ink: #4c524d; --pm-fog: rgba(241, 242, 236, .55);
+    --pm-ribbon: #4f8a3f; --pm-ribbon-d: #3a6a2e; --pm-ribbon-dd: #274a1f; --pm-ribbon-x: #8e958f; --pm-ribbon-xd: #737a74;
+    --pm-pole: #8f8a7c;
+  }
+}
+:root[data-theme="light"] {
+  --pm-sky: #dcecee; --pm-edge: rgba(255, 255, 255, .55); --pm-sh: rgba(40, 50, 30, .2);
+  --pm-g0: #a9d07c; --pm-g1: #9fcb7e; --pm-g2: #86b874; --pm-g3: #b9cd82; --pm-g4: #9fcfa6; --pm-g5: #c7c2a2; --pm-g6: #b3bac2; --pm-g7: #eef3f6;
+  --pm-leaf: #5e9c45; --pm-leaf-d: #457a33; --pm-leaf-l: #a6da7e; --pm-trunk: #8a6646; --pm-fruit: #e26a3f;
+  --pm-pine: #3f7d4d; --pm-pine-d: #2c5e3a; --pm-hill: #8dbb62; --pm-hill-d: #6d9b48; --pm-hill-l: rgba(255, 255, 255, .45);
+  --pm-rock: #a9aca4; --pm-rock-d: #7d8079; --pm-rock-l: #dcdfd7; --pm-mt: #8a96a3; --pm-mt-d: #6a7684; --pm-snow: #ffffff; --pm-snow-d: #cdd8df;
+  --pm-water: #5aa6c4; --pm-water-l: #d2eef6; --pm-bank: #b8a678;
+  --pm-trail: #dcc493; --pm-trail-e: #ad9262; --pm-trail-l: #f6ead0;
+  --pm-st: #f7f7e6; --pm-st-side: #bfc19c; --pm-ink: #3c4a33;
+  --pm-done: #74ab40; --pm-done-d: #4d7a30;
+  --pm-lock: #a7ada8; --pm-lock-d: #858b86; --pm-lock-ink: #4c524d; --pm-fog: rgba(241, 242, 236, .55);
+  --pm-ribbon: #4f8a3f; --pm-ribbon-d: #3a6a2e; --pm-ribbon-dd: #274a1f; --pm-ribbon-x: #8e958f; --pm-ribbon-xd: #737a74;
+  --pm-pole: #8f8a7c;
+}
+
+/* ---------- which screen: the map (home) or the board ---------- */
+#view-puzzles[data-screen="home"] .board-col > :not(.path-home),
+#view-puzzles[data-screen="home"] .panel > .turn-card,
+#view-puzzles[data-screen="home"] .panel > .diff-card,
+#view-puzzles[data-screen="home"] .panel > .mode-card,
+#view-puzzles[data-screen="home"] .panel > .feedback,
+#view-puzzles[data-screen="home"] .panel > .actions { display: none !important; }
+
+#view-puzzles .path-home { width: min(100%, 560px); display: flex; flex-direction: column; gap: 10px; }
+#view-puzzles .ph-stats {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 16px; align-items: center;
+  padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+}
+#view-puzzles .ph-pts, #view-puzzles .ph-streak { display: flex; align-items: center; gap: 7px; }
+#view-puzzles .ph-pts span, #view-puzzles .ph-streak span { display: flex; flex-direction: column; line-height: 1.05; }
+#view-puzzles .ph-pts b, #view-puzzles .ph-streak b { font-family: var(--f-display); font-weight: 800; font-size: 22px; font-variant-numeric: tabular-nums; }
+#view-puzzles .ph-stats small { font-size: 11px; color: var(--muted); }
+#view-puzzles .ph-pts svg { width: 28px; height: 28px; flex: none; }
+#view-puzzles .ph-gem { fill: var(--pm-gem); } #view-puzzles .ph-gem-d { fill: var(--pm-gem-d); }
+#view-puzzles .ph-gem-l { fill: none; stroke: #fff6d6; stroke-width: 1.4; stroke-linecap: round; }
+#view-puzzles .ph-streak svg { width: 26px; height: 26px; flex: none; fill: var(--pu-warn, #e3a13b); stroke: var(--pu-warn, #e3a13b); }
+#view-puzzles .ph-stop { min-width: 0; }
+#view-puzzles .ph-stop-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; margin-bottom: 5px; }
+#view-puzzles .ph-stop-top b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-puzzles .ph-stop-top small { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#view-puzzles .ph-bar { height: 10px; border-radius: 999px; background: var(--panel-2); overflow: hidden; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .18); }
+#view-puzzles .ph-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); box-shadow: inset 0 -2px 0 var(--accent-shadow); transition: width .4s; }
+
+/* the coach's tip */
+#view-puzzles .ph-coach { display: flex; align-items: center; gap: 10px; }
+#view-puzzles .ph-av { width: 42px; height: 42px; flex: none; border-radius: 10px; overflow: hidden; }
+#view-puzzles .ph-av svg { display: block; width: 100%; height: 100%; }
+#view-puzzles .ph-bubble {
+  position: relative; flex: 1; min-width: 0; margin: 0; padding: 7px 12px; font-size: 14px; line-height: 1.35;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+}
+#view-puzzles .ph-bubble::before {
+  content: ""; position: absolute; left: -7px; top: 50%; width: 12px; height: 12px; margin-top: -6px;
+  background: var(--panel); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: rotate(45deg);
+}
+#view-puzzles .ph-av[hidden] + .ph-bubble::before { display: none; }
+
+/* the map: its own scroll area */
+#view-puzzles .ph-map {
+  position: relative; height: clamp(340px, 56vh, 620px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  border-radius: 18px; border: 1px solid var(--line); background: var(--pm-g0); -webkit-overflow-scrolling: touch; scrollbar-width: thin;
+}
+@media (min-width: 881px) { #view-puzzles .ph-map { height: clamp(420px, calc(100vh - 380px), 760px); } }
+#view-puzzles .pm-canvas { position: relative; width: 100%; }
+#view-puzzles .pm-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#view-puzzles .pm-list { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
+#view-puzzles .pm-list li { position: absolute; width: 0; height: 0; }
+#view-puzzles .pm-btn {
+  position: absolute; left: -33px; top: -25px; width: 66px; height: 50px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+#view-puzzles .pm-btn:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; box-shadow: 0 0 0 6px var(--accent); }
+#view-puzzles .pm-btn.is-locked { cursor: default; }
+#view-puzzles .ph-offer { padding: 12px 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; }
+#view-puzzles .ph-offer p { margin: 0 0 10px; font-size: 14px; }
+#view-puzzles .ph-offer-row { display: flex; gap: 8px; }
+#view-puzzles .ph-offer-row .btn { flex: 1; min-height: 44px; }
+#view-puzzles .ph-note { margin: 0; font-size: 14px; color: var(--muted); }
+#view-puzzles .ph-note:empty { display: none; }
+#view-puzzles .ph-go {
+  width: 100%; min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  border-radius: 14px; box-shadow: 0 4px 0 var(--accent-shadow); font-family: var(--f-display); font-weight: 800; font-size: 20px; line-height: 1.1;
+}
+#view-puzzles .ph-go small { font-family: var(--f-body); font-weight: 400; font-size: 13px; opacity: .92; }
+#view-puzzles .ph-go:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--accent-shadow); }
+#view-puzzles .ph-modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+#view-puzzles .ph-modes button {
+  min-height: 52px; min-width: 0; padding: 4px 2px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.15;
+}
+#view-puzzles .ph-modes button:hover { background: var(--panel-2); }
+#view-puzzles .ph-modes b { font-size: 14px; white-space: nowrap; }
+#view-puzzles .ph-modes small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 400px) { #view-puzzles .ph-modes b { font-size: 12.5px; } #view-puzzles .ph-stats { gap: 12px; padding: 10px 12px; } }
+#view-puzzles[data-dm="zen"] .ph-pts, #view-puzzles[data-dm="zen"] .ph-streak { display: none; }
+#view-puzzles[data-dm="zen"] .ph-stats { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- on the board: the bar for a path stop, and the Map button in the mode bar ---------- */
+#view-puzzles .pz-pathbar {
+  width: min(100%, var(--bsz)); display: flex; align-items: center; gap: 10px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+}
+#view-puzzles .pb-back {
+  min-height: 40px; min-width: 44px; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 8px; border: 0; border-radius: 9px;
+  background: var(--panel-2); font-weight: 700; font-size: 14px; cursor: pointer;
+}
+#view-puzzles .pb-back svg { width: 18px; height: 18px; }
+#view-puzzles .pb-back:hover { background: var(--line); }
+#view-puzzles .pb-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+#view-puzzles .pb-txt b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-puzzles .pb-txt span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-puzzles .pb-dots { display: flex; gap: 4px; padding-right: 8px; flex: none; }
+#view-puzzles .pb-dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); }
+#view-puzzles .pb-dots i.ok { background: var(--good); border-color: var(--good); }
+#view-puzzles .pb-dots i.miss { background: var(--bad); border-color: var(--bad); }
+#view-puzzles .pb-dots i.now { border: 2px solid var(--accent); }
+@media (max-width: 400px) { #view-puzzles .pb-dots { gap: 3px; padding-right: 4px; } #view-puzzles .pb-dots i { width: 8px; height: 8px; } }
+#view-puzzles .pz-modes { grid-template-columns: auto repeat(5, 1fr); }
+#view-puzzles .pz-modes .pz-map { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 9px; }
+#view-puzzles .pz-modes .pz-map svg { width: 18px; height: 18px; flex: none; }
+@media (max-width: 560px) { #view-puzzles .pz-modes .pz-map span { display: none; } #view-puzzles .pz-modes .pz-map { padding: 7px 6px; } }
+
+/* the stop's result, inside the feedback card */
+#view-puzzles .path-result { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: var(--good-bg); border: 1px solid var(--accent); }
+#view-puzzles .path-result.no { background: var(--bad-bg); border-color: var(--bad); }
+#view-puzzles .path-result b { display: block; font-family: var(--f-display); font-size: 19px; font-weight: 800; }
+#view-puzzles .path-result p { margin: 6px 0 0; font-size: 14px; }
+#view-puzzles .path-result .pr-n { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+#view-puzzles .path-result .btn { width: 100%; margin-top: 10px; min-height: 46px; }
+
+/* ---------- the map's drawing (classes from path.map.js). No .pm-svg prefix: selectors cannot reach into <use> copies through an outside ancestor ---------- */
+.pm-sky { fill: var(--pm-sky); }
+.pm-sh { fill: var(--pm-sh); }
+.pm-meadow .pm-ground { fill: var(--pm-g0); } .pm-orchard .pm-ground { fill: var(--pm-g1); }
+.pm-forest .pm-ground { fill: var(--pm-g2); } .pm-hills .pm-ground { fill: var(--pm-g3); }
+.pm-valley .pm-ground { fill: var(--pm-g4); } .pm-foothills .pm-ground { fill: var(--pm-g5); }
+.pm-mountains .pm-ground { fill: var(--pm-g6); } .pm-summit .pm-ground { fill: var(--pm-g7); }
+.pm-ground-l { fill: none; stroke: var(--pm-edge); stroke-width: 3; }
+.pm-trunk { fill: var(--pm-trunk); }
+.pm-leaf { fill: var(--pm-leaf); } .pm-leaf-d { fill: var(--pm-leaf-d); }
+.pm-leaf-l, .pm-rock-l, .pm-hill-l { fill: none; stroke-width: 2.2; stroke-linecap: round; }
+.pm-leaf-l { stroke: var(--pm-leaf-l); } .pm-rock-l { stroke: var(--pm-rock-l); } .pm-hill-l { stroke: var(--pm-hill-l); }
+.pm-fr { fill: var(--pm-fruit); }
+.pm-pine { fill: var(--pm-pine); } .pm-pine-d { fill: var(--pm-pine-d); }
+.pm-snow { fill: var(--pm-snow); } .pm-drift-d { fill: var(--pm-snow-d); }
+.pm-stem { fill: none; stroke: var(--pm-leaf-d); stroke-width: 1.6; stroke-linecap: round; }
+.pm-fl { fill: var(--pm-fl); } .pm-fl2 { fill: var(--pm-fl2); } .pm-fl-c { fill: #fff6d8; }
+.pm-grass { fill: var(--pm-leaf-d); }
+.pm-rock { fill: var(--pm-rock); } .pm-rock-d { fill: var(--pm-rock-d); }
+.pm-mt, .pm-far { fill: var(--pm-mt); } .pm-mt-d, .pm-far-d { fill: var(--pm-mt-d); }
+.pm-hill { fill: var(--pm-hill); } .pm-hill-d { fill: var(--pm-hill-d); }
+.pm-bank { fill: none; stroke: var(--pm-bank); stroke-width: 46; stroke-linecap: round; }
+.pm-water { fill: none; stroke: var(--pm-water); stroke-width: 36; stroke-linecap: round; }
+.pm-ripple { fill: none; stroke: var(--pm-water-l); stroke-width: 2; stroke-dasharray: 10 22; stroke-linecap: round; }
+/* scenery up high is cooler and darker */
+.dz2 { --pm-leaf: var(--pm-pine); --pm-leaf-d: var(--pm-pine-d); }
+.dz7 { --pm-pine: #4a7a6c; --pm-pine-d: #33584e; }
+.pm-trail-e, .pm-trail, .pm-trail-c { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pm-trail-e { stroke: var(--pm-trail-e); stroke-width: 28; }
+.pm-trail { stroke: var(--pm-trail); stroke-width: 22; }
+.pm-trail-c { stroke: var(--pm-trail-l); stroke-width: 2.4; stroke-dasharray: 1 14; }
+.pm-fog { fill: var(--pm-fog); display: none; } .pm-fog.on { display: inline; }
+/* stones */
+.st-side { fill: var(--pm-st-side); } .st-top { fill: var(--pm-st); }
+.st-edge { fill: none; stroke: var(--pm-st-edge); stroke-width: 2.4; stroke-linecap: round; }
+.st-num { font-family: var(--f-display); font-weight: 800; font-size: 17px; text-anchor: middle; fill: var(--pm-ink); }
+.st-ok, .st-lk, .st-ring { display: none; }
+.st-check { fill: none; stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.st-lock { fill: none; stroke: var(--pm-lock-ink); stroke-width: 1.8; } .st-lockb { fill: var(--pm-lock-ink); }
+.st-ring { fill: none; stroke: var(--accent); stroke-width: 3; }
+.is-done { --pm-st: var(--pm-done); --pm-st-side: var(--pm-done-d); --pm-st-edge: var(--pm-done-l); }
+.is-done .st-ok { display: inline; } .is-done .st-num { display: none; }
+.is-locked, .is-jump { --pm-st: var(--pm-lock); --pm-st-side: var(--pm-lock-d); --pm-st-edge: rgba(255, 255, 255, .35); --pm-ink: var(--pm-lock-ink); }
+.is-locked .st-lk, .is-jump .st-lk { display: inline; }
+.is-current .st-ring { display: inline; } .is-current .st-num { display: none; }
+.is-jump .st-ring { display: inline; stroke: var(--pm-fl); stroke-dasharray: 5 6; }
+/* zone banners */
+.bn-main { fill: var(--pm-ribbon); } .bn-tail { fill: var(--pm-ribbon-d); } .bn-fold { fill: var(--pm-ribbon-dd); }
+.bn-light { fill: none; stroke: var(--pm-ribbon-l); stroke-width: 1.6; stroke-linecap: round; }
+.bn-t { font-family: var(--f-display); font-weight: 800; font-size: 13px; letter-spacing: .08em; text-anchor: middle; fill: #fbf8ea; }
+.bn-r { font-family: var(--f-body); font-weight: 700; font-size: 9px; text-anchor: middle; fill: rgba(251, 248, 234, .82); }
+.pm-banner { --pm-lock-ink: #fbf8ea; }
+.pm-banner .bn-lk { display: none; }
+.pm-banner.is-locked { --pm-ribbon: var(--pm-ribbon-x); --pm-ribbon-d: var(--pm-ribbon-xd); }
+.pm-banner.is-locked .bn-lk { display: inline; }
+/* the pawn and the summit flag */
+.pm-pawn { pointer-events: none; }
+.pw-b { fill: var(--pm-pawn); stroke: var(--pm-pawn-ink); stroke-width: 1.5; stroke-linejoin: round; }
+.pw-d { fill: var(--pm-pawn-d); }
+.pw-l { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; }
+.pm-pole { fill: none; stroke: var(--pm-pole); stroke-width: 3; stroke-linecap: round; }
+.pm-pennant { fill: var(--accent); } .pm-pennant-d { fill: var(--accent-shadow); } .pm-knob { fill: var(--pm-fl); }
+@media (prefers-reduced-motion: reduce) { #view-puzzles .ph-bar i { transition: none; } }
+.pm-stars { fill: var(--pm-star, rgba(255, 255, 255, .45)); }
+:root[data-theme="light"] .pm-stars { display: none; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .pm-stars { display: none; } }
