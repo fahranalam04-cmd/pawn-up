@@ -981,6 +981,8 @@
     VIEW.dataset.screen = screen;
     $('pathHome').hidden = !on;
     if (on) renderHome();
+    // phones: a puzzle opens with the board at the top of the screen, even if the page was scrolled down
+    else try { if (matchMedia('(max-width: 700px)').matches && VIEW.getBoundingClientRect().top < 0) window.scrollTo(0, 0); } catch (e) {}
   }
   function goHome() {
     if (!PATH) return;

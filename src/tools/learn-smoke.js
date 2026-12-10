@@ -31,8 +31,8 @@ const test = `
     const pos = [];
     const note = () => document.getElementById('lrnNoteBody').textContent;
     const sample = (label) => {
-      const r = (id) => { const e = document.getElementById(id); if (e.hidden) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left + scrollX), Math.round(b.top + scrollY), Math.round(b.width)]; };
-      pos.push({ label, next: r('lrnNext'), hint: r('lrnHint'), retry: r('lrnRetry'), check: r('lrnCheck'), under: Math.round(document.querySelector('.lrn-under').getBoundingClientRect().top + scrollY) });
+      const r = (id) => { const e = document.getElementById(id); if (e.hidden) return null; const b = e.getBoundingClientRect(); const fx = getComputedStyle(e.parentElement).position === 'fixed' ? 0 : 1; /* a bar pinned to the screen (phones) is measured on screen */ return [Math.round(b.left + scrollX * fx), Math.round(b.top + scrollY * fx), Math.round(b.width)]; };
+      pos.push({ label, next: r('lrnNext'), hint: r('lrnHint'), retry: r('lrnRetry'), check: r('lrnCheck'), under: Math.round(document.querySelector('.lrn-under').getBoundingClientRect().top + (getComputedStyle(document.querySelector('.lrn-actions')).position === 'fixed' ? 0 : scrollY)) });
     };
     await PU.learn.open('cb-check'); await sleep(50);
     T.startStep(0); await sleep(30); sample('info (long intro)');
