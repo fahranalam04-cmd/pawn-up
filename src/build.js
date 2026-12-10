@@ -11,7 +11,7 @@ const puzzle = (R('puzzle.head.js') + tiers + R('path.js') + R('path.map.js') + 
 const sounds = JSON.stringify(Object.fromEntries(['move', 'move2', 'capture', 'medium', 'soft'].map((k) => [k, fs.readFileSync(path.join(__dirname, 'sounds', k + '.mp3')).toString('base64')])));
 const play = R('play.js').replace('/*BOOK*/', () => R('book.json').trim());
 const s = [
-  R('head.html'), '<style>', R('style.css'), R('pieces-neo.css'), R('puzzles.css'), R('path.css'), R('progress.css'), R('learn.css'), R('bot.css'), '</style>', '',
+  R('head.html'), '<style>', R('style.css'), R('pieces-neo.css'), R('puzzles.css'), R('path.css'), R('progress.css'), R('learn.css'), R('bot.css'), R('mobile.css'), '</style>', '',
   R('body.html').replace('<!--LEARN-->', () => R('learn.html')), '',
   '<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>',
   '<script>', R('backup.js'), '</script>',
