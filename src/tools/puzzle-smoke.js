@@ -71,7 +71,7 @@ store['pawnup.v2'] = JSON.stringify({
   played: 40, pieces: 'cburnett', trail: ['zzOLD3', forkOne.id], pos: 1, seenV: 1, classicV: 1
 });
 const tiersScript = R('tiers.js').replace('/*TIERS*/null', () => R('tiers.json').trim());
-const puzzleScript = (R('puzzle.head.js') + tiersScript + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
+const puzzleScript = (R('puzzle.head.js') + tiersScript + R('path.js') + R('path.map.js') + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
 const TIERS = JSON.parse(R('tiers.json'));
 vm.runInContext(R('progress.js'), ctx, { filename: 'progress.js' });
 vm.runInContext(puzzleScript, ctx, { filename: 'puzzle.js' });
@@ -146,6 +146,9 @@ async function missingIdsCheck() {
       vm.runInContext(puzzleScript, c2, { filename: 'puzzle.js' });
     } catch (e) { assert.fail(name + ': load threw ' + (e.stack || e)); }
     const D2 = () => pu.puzzles._debug();
+    // the tab opens on the puzzle path's map; the saved mode is one tap away
+    assert.strictEqual(D2().screen, 'home', name + ': opens on the map');
+    els2.homeModes.fire('click', { dataset: { mode: D2().mode }, closest() { return this; } });
     const valid = (label) => {
       const d = D2();
       assert.ok(d.P && poolIds.has(d.P.id) && !GONE.includes(d.P.id), name + ' ' + label + ': shows a pool puzzle, got ' + (d.P && d.P.id));
@@ -183,6 +186,12 @@ async function missingIdsCheck() {
   same(S.diff, { kind: 'offset', off: 0, tier: 'starter', rated: false, miss: 0, stats: {} });
   same(PU.puzzles.difficulty(), { kind: 'offset', off: 0, tier: 'starter', rated: false });
   ok('v2 save migrated: rating kept, fork filter -> Practice, misses -> Review, XP imported, unknown ids ignored, difficulty defaults to Normal');
+  // the Puzzles tab opens on the path map (nothing loaded behind it); the saved mode is one tap away
+  assert.strictEqual(D().screen, 'home'); assert.strictEqual(D().P, null);
+  assert.strictEqual(JSON.stringify(S.path), JSON.stringify(require('../path.js').fresh(612)), 'old save gets the default path');
+  pick('homeModes', { mode: 'practice' });
+  assert.strictEqual(D().screen, 'board');
+  ok('opens on the path map; Practice is one tap away');
 
   // practice
   await waitPlay();
@@ -504,6 +513,8 @@ function browserPhase() {
   try {
     const PU = window.PU, D = () => PU.puzzles._debug();
     PU.showView('puzzles');
+    // the tab opens on the puzzle path's map: go to Rated first
+    if (D().screen === 'home') document.querySelector('#homeModes [data-mode="rated"]').click();
     const bd = $('board');
     const waitPlay = () => until(() => D().phase === 'play' && D().P, 10000);
     // what the next solution move looks like in SAN (replay the puzzle from its start)

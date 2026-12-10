@@ -1,5 +1,5 @@
-Pawn Up is licensed under the GNU General Public License v3.0 (see LICENSE),
-because it bundles Stockfish and Maia, which are GPL-3.0.
+Pawn Up's own code is licensed under the GNU General Public License v3.0 (see LICENSE),
+because it bundles Stockfish and Maia, which are GPL-3.0. Some optional artwork keeps its own licence (below).
 
 Third-party components
 ----------------------
@@ -31,6 +31,16 @@ Classic pieces: the cburnett set by Colin M.L. Burnett, CC BY-SA 3.0 / GPL / BSD
   https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces
 
 Neo-style pieces: original artwork drawn by src/tools/make-neo.js for this project.
+
+Optional piece sets in the piece-style picker (from the Lichess piece collection), each under its own licence,
+not GPL-3.0:
+  Staunty, Gioco, Maestro, Cardinal (sadsnake1) and California (Jerry S.): CC BY-NC-SA 4.0, non-commercial use only.
+  Chessnut (Alexis Luengas): Apache 2.0.
+  https://github.com/lichess-org/lila/tree/master/public/piece
+  Because of the NC sets, the built page as a whole is for non-commercial use. Remove those sets from src/core.js
+  to build a page that is GPL-3.0 throughout.
+
+Puzzle path map art: original SVG drawn for this project (src/).
 
 Sounds, in src/sounds/
   Recordings from Freesound (Amatsuuu "Chess_foley", JJTaynos "Chess Pieces Move (Close)",

@@ -35,6 +35,8 @@ jobs:
         run: node src/tools/puzzle-test.js
       - name: difficulty tier tests
         run: node src/tools/tiers-test.js
+      - name: puzzle path tests
+        run: node src/tools/path-test.js
       - name: progress tests
         run: node src/tools/progress-test.js
       - name: Learn lessons (chess.js checks, no engine)

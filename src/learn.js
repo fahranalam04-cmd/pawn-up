@@ -2278,6 +2278,8 @@ const tok = S.token;
       '<div class="lrn-remember"><b>What to remember:</b> ' + esc(L.remember) + '</div>' +
       '<div class="actions lrn-done-btns">' + (nxt ? '<button class="btn primary" type="button" data-lact="next">Next: ' + esc(nxt.title) + '</button>' : '') +
       '<button class="btn" type="button" data-lact="again">Do it again</button><button class="btn" type="button" data-lact="home">All lessons</button>' + extra + '</div>';
+    // phones: the finished card sits below the board, so bring it (and its Next lesson button) into view
+    if (window.innerWidth <= 700) try { $('lrnDone').scrollIntoView({ block: 'center', behavior: PU.reduced && PU.reduced() ? 'auto' : 'smooth' }); } catch (e) {}
   }
 
   // ---------- events ----------

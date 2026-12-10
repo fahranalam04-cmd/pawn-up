@@ -6,6 +6,9 @@ A browser chess trainer with rated puzzles from beginner to 2700+, bots that pla
 
 ## Highlights
 
+![The puzzle path on a phone](docs/screenshots/path-mobile.png)
+
+- **Puzzle path.** The Puzzles tab opens on an illustrated trail of 78 stops that climbs through the eight tier zones, from a Starter meadow to a snowy Super-GM summit. Each stop is a set of 8 puzzles a little harder than the last, and solving 6 of 8 on the first try clears it. Jump ahead opens a higher zone if you clear its first stop. All the map art is original SVG.
 - **22,475 puzzles across eight difficulty tiers**, from Starter to Super-GM (2700+), sampled from the 6.16M-puzzle Lichess database (CC0). Each tier's description comes from a census of the full database, not guesswork.
 - **Two ways to pick difficulty.** The tier ladder is unrated practice inside a fixed band. The relative offsets (Easier −300, Normal, Harder +300, Hardest +600) stay rated against your own puzzle rating.
 - **Stockfish verification gate.** `cmd/verify` replays a puzzle's solution under a fixed node budget with MultiPV 2. It checks that each solver move is still the best move (or an alternative forced mate). All 9,000 puzzles rated 1500+ were checked, and the 104 that failed were replaced with ones that pass. The 13,475 puzzles under 1500 come from the earlier beginner pool and have not been run through it.
@@ -126,4 +129,4 @@ docs/verify/      Stockfish verification manifests
 
 ## Licence
 
-GPL-3.0, because the project bundles Stockfish and Maia. Third-party components and their licences are listed in [NOTICE](NOTICE).
+GPL-3.0 for the code, because the project bundles Stockfish and Maia. Some optional piece sets are CC BY-NC-SA (non-commercial); every third-party component and its licence is listed in [NOTICE](NOTICE).
