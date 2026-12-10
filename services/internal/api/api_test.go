@@ -273,3 +273,32 @@ func TestStockfishAnalyze(t *testing.T) {
 		t.Errorf("engine %v", m["engine"])
 	}
 }
+
+// Illegal-but-well-shaped FENs used to crash Stockfish; they must be refused before reaching the pool.
+func TestStockfishRejectsCrashFENs(t *testing.T) {
+	path := os.Getenv("STOCKFISH_PATH")
+	if path == "" {
+		t.Skip("STOCKFISH_PATH not set")
+	}
+	pool, err := uci.NewPool(context.Background(), 1, func(ctx context.Context) (uci.Searcher, error) {
+		return uci.Start(ctx, uci.Options{Path: path, Threads: 1, HashMB: 16})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	ts := newServer(t, PoolEngine{pool}, DefaultConfig)
+	for _, fen := range []string{"4k3/8/8/8/8/8/4Q3/4K3 w - - 0 1", "8/8/8/8/8/8/8/Kk6 w - - 0 1"} {
+		for i := 0; i < 3; i++ {
+			if code, m, _ := do(t, "POST", ts.URL+"/v1/analyze", `{"fen":"`+fen+`","nodes":1000}`); code != 400 {
+				t.Fatalf("%s: %d %v", fen, code, m)
+			}
+		}
+	}
+	if pool.Alive() != 1 {
+		t.Fatalf("alive %d after crash FENs", pool.Alive())
+	}
+	if code, m, _ := do(t, "POST", ts.URL+"/v1/analyze", `{"fen":"`+mate1+`","nodes":10000}`); code != 200 || m["bestmove"] != "a1a8" {
+		t.Fatalf("%d %v", code, m)
+	}
+}

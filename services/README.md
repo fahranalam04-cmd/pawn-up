@@ -29,7 +29,7 @@ flowchart LR
 ```
 internal/uci       UCI client: one process per Engine, one reader goroutine, node-bounded searches, MultiPV,
                    ctx cancel -> "stop" -> drain to bestmove, else kill. Pool: fixed size, replaces dead engines.
-internal/chessfen  FEN shape checks (8x8, one king each, no back-rank pawns, field syntax) before anything reaches the engine.
+internal/chessfen  FEN checks before anything reaches the engine: 8x8 shape, one king each, no back-rank pawns, field syntax, kings not adjacent, side not to move not in check, castling and en-passant consistent with the board.
 internal/puzzles   v3 decoder (same ALPHA as src/puzzle.head.js), tiers (src/tiers.json or built-in defaults), manifest join, queries.
 internal/verify    the per-puzzle check, JSONL manifest (resume, truncated-line repair), rating-band summary.
 internal/api       handlers, validation, metrics, access logs.
@@ -39,29 +39,44 @@ internal/api       handlers, validation, metrics, access logs.
 
 Lichess puzzles are generated and checked by an engine already. This is a **re-check under a fixed, reproducible
 budget**, not a proof: at every solver move (odd indices of `moves`; index 0 is the opponent's setup move) it runs
-Stockfish with MultiPV 2 at `--nodes` (default 300k, Threads=1, hash cleared per puzzle) and accepts the move if
+Stockfish with MultiPV 2 at `--nodes` (default 300k, Threads=1, hash cleared per puzzle). Scores are from the
+solver's point of view; "winning" means at least +150 cp or a positive mate. A puzzle passes only if every rule holds:
 
-1. it is the engine's best move, or
-2. the best move mates and the solver's move also keeps a forced mate (any mating move, so alternative
-   checkmates on the final move pass), or
-3. it scores within `--tol` centipawns (default 50) of the best move.
+1. **First solver ply**: the engine's best line is winning (>= +150 cp or a positive mate). Otherwise it fails with
+   reason "not winning". An equal or merely better position fails, even when the solver's move is the engine's best.
+2. **Every solver ply**: the position after the solver's move is still winning (>= +150 cp or a positive mate). The
+   one allowance: after the first ply, the engine's own best move only has to keep +100 cp, so a +1.4 finish to a
+   long combination is not rejected.
+3. **The move itself**, in this order:
+   - it is the engine's best move; or
+   - the best line is mate in N and the move also mates in at most N+2 (a slower mate fails as "slow mate"); on the
+     **final** solver ply the only non-best move that passes is a checkmating move (mate in 1); or
+   - the best line is not a mate and the move scores within `--tol` centipawns (default 50) of the best move (rule 2
+     applies: it must still be >= +150 cp).
 
 A move outside the top two lines is scored with a second search restricted to it (`searchmoves`). The opponent's
 replies are taken from the data as given. `minGapCp` is the smallest PV1-PV2 gap over the solver's moves (10000 =
 only legal move, or mate vs no mate): a measure of how "only" the solution is. It does not affect `ok`.
 
-Manifest line: `{"id","ok","plies","minGapCp","nodes","sfVersion","reason"}`. Results are reproducible with
-`--threads 1` (the default); more threads makes Stockfish's search non-deterministic.
+`ambiguous: true` is set in the manifest when, at any solver ply that is not a forced mate, `minGapCp` is under 50:
+an equally good alternative exists that the page would mark wrong. It never fails a puzzle; `--summary` reports the
+count per rating band in the `ambiguous` column.
 
-**Measured locally** (Windows 10, Stockfish 19 official x86-64 build, defaults: 300k nodes, `--workers 2`, Threads 1, Hash 32):
+Manifest line: `{"id","ok","plies","minGapCp","ambiguous"?,"nodes","sfVersion","reason"}`. Results are reproducible
+with `--threads 1` (the default); more threads makes Stockfish's search non-deterministic.
 
-| run | puzzles | wall time | s/puzzle | pass |
-|---|---|---|---|---|
-| random sample, all ratings (`--sample 200 --seed 1`) | 200 | 74 s | 0.37 | 200/200 (199 best at every move, 1 alternative mate) |
-| `--min-rating 2000 --sample 100 --seed 2` | 100 | 55 s | 0.55 | 100/100 |
+**Measured locally** with the current rules (Windows 10, Stockfish 19 official x86-64 build, 300k nodes, `--workers 4`,
+Threads 1, Hash 32):
 
-98.5% of the 200 had a gap of at least 100 cp at every solver move. A negative control (a quiet move when mate
-in one is on the board) is rejected; see `TestStockfishFixture`. Your numbers will vary with the CPU.
+| run | puzzles | wall time | s/puzzle | pass | ambiguous |
+|---|---|---|---|---|---|
+| `--min-rating 1500 --sample 120 --seed 7` | 120 | 34 s | 0.28 | 120/120 | 0 |
+| random sample, all ratings (`--sample 250 --seed 11`) | 250 | 64 s | 0.26 | 249/250 (248 best at every move, 1 alternative mate) | 0 |
+
+The one failure is a 1867-rated puzzle that scores +31 cp at 300k nodes but +282 cp at 3M: a node-budget horizon
+effect, not a bad puzzle (raise `--nodes` to clear it). Two earlier-criteria rows (200/200 and 100/100 passes under
+the old, more lenient rules) were removed because they no longer reflect what is checked. A negative control (a quiet
+move when mate in one is on the board) is rejected; see `TestStockfishFixture`. Your numbers will vary with the CPU.
 
 ## Run locally without Docker
 

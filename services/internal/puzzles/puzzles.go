@@ -42,15 +42,17 @@ type Tier struct {
 	Count int    `json:"count"`
 }
 
-// DefaultTiers are used when no tiers.json is present. src/tiers.json, when it exists, replaces them.
+// DefaultTiers are used when no tiers.json is present. They mirror src/tiers.json (a test keeps them in step);
+// src/tiers.json, when it exists, replaces them.
 var DefaultTiers = []Tier{
-	{ID: "beginner", Name: "Beginner", Min: 0, Max: 799, Blurb: "One-move ideas: hanging pieces and mates in one."},
-	{ID: "novice", Name: "Novice", Min: 800, Max: 1199, Blurb: "Short combinations: forks, pins and skewers."},
-	{ID: "club", Name: "Club", Min: 1200, Max: 1499, Blurb: "Two- and three-move tactics."},
-	{ID: "intermediate", Name: "Intermediate", Min: 1500, Max: 1799, Blurb: "Quiet moves and deeper calculation."},
-	{ID: "advanced", Name: "Advanced", Min: 1800, Max: 2099, Blurb: "Long forcing lines."},
-	{ID: "expert", Name: "Expert", Min: 2100, Max: 2399, Blurb: "Hard calculation, few forcing moves."},
-	{ID: "master", Name: "Master", Min: 2400, Max: 4000, Blurb: "The hardest puzzles in the set."},
+	{ID: "starter", Name: "Starter", Min: 0, Max: 899, Blurb: "One- and two-move tactics: 9 in 10 puzzles take one or two of your moves. Spot the single forcing idea, like a fork, a pin or mate in one."},
+	{ID: "improver", Name: "Improver", Min: 900, Max: 1199, Blurb: "Short combinations: most puzzles are two moves, and about 1 in 5 runs to three or more. Work out your opponent's replies before you move."},
+	{ID: "club", Name: "Club", Min: 1200, Max: 1499, Blurb: "About a third of puzzles need three or more moves, and sacrifices get more common. Hold a short line in your head, even when not every move is a check or capture."},
+	{ID: "advanced", Name: "Advanced", Min: 1500, Max: 1799, Blurb: "Three-move lines are almost as common as two-move ones. Calculate accurately, often after a first-move sacrifice or a defensive resource."},
+	{ID: "expert", Name: "Expert", Min: 1800, Max: 2099, Blurb: "Usually three moves deep, and 1-move puzzles all but vanish. About 1 in 11 key moves is defensive and 1 in 17 is a quiet move rather than a check or capture."},
+	{ID: "master", Name: "Master", Min: 2100, Max: 2399, Blurb: "Two-thirds of puzzles are long lines. About 1 in 10 key moves is quiet and 1 in 7 is defensive: the winning move often isn't a check, capture or threat."},
+	{ID: "grandmaster", Name: "Grandmaster", Min: 2400, Max: 2699, Blurb: "Over a third are very long (four or more of your moves). About 1 in 6 key moves is quiet and 1 in 5 is a defensive only-move; mates are rare."},
+	{ID: "supergm", Name: "Super-GM", Min: 2700, Max: 3399, Blurb: "Deep, non-forcing calculation, mostly in endgames: nearly half are very long, about 1 in 4 key moves is quiet and 1 in 4 is defensive. The first move rarely looks like a tactic."},
 }
 
 type file struct {

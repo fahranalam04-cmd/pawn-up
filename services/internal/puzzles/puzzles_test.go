@@ -177,3 +177,23 @@ func contains(xs []string, x string) bool {
 	}
 	return false
 }
+
+// The built-in fallback must not drift from the page's src/tiers.json.
+func TestDefaultTiersMatchSrcTiers(t *testing.T) {
+	const path = "../../../src/tiers.json"
+	if _, err := os.Stat(path); err != nil { // LoadTiers would silently fall back to DefaultTiers
+		t.Fatal(err)
+	}
+	got, err := LoadTiers(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(DefaultTiers) {
+		t.Fatalf("src/tiers.json has %d tiers, DefaultTiers %d", len(got), len(DefaultTiers))
+	}
+	for i := range got {
+		if got[i] != DefaultTiers[i] {
+			t.Errorf("tier %d: src/tiers.json %+v, DefaultTiers %+v", i, got[i], DefaultTiers[i])
+		}
+	}
+}

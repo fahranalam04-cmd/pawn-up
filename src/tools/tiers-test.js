@@ -171,6 +171,40 @@ t('ladder: a Grandmaster or Super-GM draw keeps long and quiet lines (the beginn
   }
 });
 
+// ---------- ladder context survives Back / reload, also for rated ladder puzzles ----------
+t('ladder context: rated and unrated ladder puzzles are both remembered; old saves stay unrated; misses go to the ladder count', () => {
+  assert.strictEqual(TR.ladderKey({ ladder: 'club', unr: true }), 1);
+  assert.strictEqual(TR.ladderKey({ ladder: 'club', unr: false }), 2, 'rated ladder puzzle');
+  assert.strictEqual(TR.ladderKey({ ladder: null, unr: false }), 0);
+  assert.strictEqual(TR.ladderKey({}), 0);
+  const r = 1300; // a Club puzzle
+  assert.deepStrictEqual(TR.ladderCtx(2, r), { ladder: 'club', unr: false }, 'rated stays rated');
+  assert.deepStrictEqual(TR.ladderCtx(1, r), { ladder: 'club', unr: true }, 'a save from before this change (1) stays unrated');
+  assert.deepStrictEqual(TR.ladderCtx(undefined, r), { ladder: null, unr: false });
+  // a reload: the key survives JSON, and the context rebuilt from it matches the one the puzzle was served with
+  for (const served of [{ ladder: 'club', unr: false }, { ladder: 'club', unr: true }]) {
+    const S = { lkeys: {} };
+    S.lkeys.abc = TR.ladderKey(served);
+    const back = TR.ladderCtx(JSON.parse(JSON.stringify(S)).lkeys.abc, r);
+    assert.deepStrictEqual(back, served);
+  }
+  // a miss on a revisited rated ladder puzzle counts on S.diff.miss, not S.missRun
+  const S = { missRun: 1, diff: { miss: 0 } };
+  TR.trackMiss(S, TR.ladderCtx(2, r).ladder, false, true);
+  assert.deepStrictEqual([S.missRun, S.diff.miss], [1, 1]);
+  TR.trackMiss(S, TR.ladderCtx(2, r).ladder, true, false);
+  assert.deepStrictEqual([S.missRun, S.diff.miss], [1, 0]);
+  TR.trackMiss(S, null, false, true); // a non-ladder rated puzzle still uses missRun
+  assert.deepStrictEqual([S.missRun, S.diff.miss], [2, 0]);
+  TR.trackMiss(S, null, true, false);
+  assert.strictEqual(S.missRun, 0);
+});
+t('ladder context: puzzle.tail.js records the key for rated ladder puzzles and reads it back through the helpers', () => {
+  const tail = fs.readFileSync(path.join(__dirname, '..', 'puzzle.tail.js'), 'utf8');
+  assert.ok(/TR\.ladderKey\(ctx\)/.test(tail) && /TR\.ladderCtx\(S\.lkeys\[id\]/.test(tail) && /TR\.trackMiss\(S, cur\.ladder/.test(tail));
+  assert.ok(!/ctx\.unr\) S\.lkeys/.test(tail), 'no longer records only unrated puzzles');
+});
+
 // ---------- backups carry the setting; an old backup still restores ----------
 t('backup: a snapshot carries the difficulty in pawnup.v2; an old backup without it restores unchanged', () => {
   const store = {}, session = {};

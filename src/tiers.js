@@ -75,5 +75,19 @@
     return pz.pick(opts);
   }
 
-  return { TIERS, OFFSETS, CLAMP, HIGH, HIGH_MIX, byId, bandOf, tierOf, offsetById, offsetTarget, rangeText, pickOffset, poolOf, pickTier };
+  /**
+   * What the Puzzles tab remembers (S.lkeys) about a puzzle served from the ladder, so Back or a reload brings it back
+   * with the same context. 1 = unrated ladder practice (the only value older saves hold), 2 = a rated ladder puzzle,
+   * 0 = not a ladder puzzle (not stored). An older build reading a 2 treats it as unrated practice, which is safe.
+   */
+  function ladderKey(ctx) { return ctx && ctx.ladder ? (ctx.unr ? 1 : 2) : 0; }
+  /** The load() context for a stored key: its tier id and whether it is unrated (any value but 2, so old saves stay unrated). */
+  function ladderCtx(key, rating) { return key ? { ladder: tierOf(rating).id, unr: key !== 2 } : { ladder: null, unr: false }; }
+  /** The "three misses in a row" count after a finished rated puzzle: a ladder puzzle moves the ladder's own count (S.diff.miss), anything else S.missRun. */
+  function trackMiss(S, ladder, clean, failed) {
+    if (ladder) S.diff.miss = clean ? 0 : failed ? S.diff.miss + 1 : S.diff.miss;
+    else S.missRun = clean ? 0 : failed ? S.missRun + 1 : S.missRun;
+  }
+
+  return { TIERS, OFFSETS, CLAMP, HIGH, HIGH_MIX, byId, bandOf, tierOf, offsetById, offsetTarget, rangeText, pickOffset, poolOf, pickTier, ladderKey, ladderCtx, trackMiss };
 });

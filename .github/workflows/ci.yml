@@ -33,6 +33,8 @@ jobs:
       # learn-verify without --quick, bot/maia/coach tools need Stockfish/lc0: not run here.)
       - name: puzzle data and picker tests
         run: node src/tools/puzzle-test.js
+      - name: difficulty tier tests
+        run: node src/tools/tiers-test.js
       - name: progress tests
         run: node src/tools/progress-test.js
       - name: Learn lessons (chess.js checks, no engine)

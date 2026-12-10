@@ -74,7 +74,8 @@
   //   kind 'offset' = rated, around your rating plus `off` (-300, 0 = Normal, +300, +600);
   //   kind 'tier'   = puzzles from one named tier only, unrated unless `rated`; `miss` = its own misses in a row.
   //   stats = { tierId: [solved first try, attempted] } over every finished puzzle (not replays), whatever the mode.
-  // lkeys = { puzzleId: 1 } for unrated ladder puzzles in the trail, so Back or a reload never makes them rated.
+  // lkeys = { puzzleId: 1 | 2 } for ladder puzzles in the trail (1 = unrated practice, 2 = rated; see TR.ladderKey), so Back or a
+  // reload never makes an unrated one rated and a rated one keeps counting its misses on the ladder.
   const DIFF0 = { kind: 'offset', off: 0, tier: '', rated: false, miss: 0, stats: {} };
   const defaults = { pmode: 'rated', pthemes: [], review: {}, revDay: { d: '', n: 0 }, revRecent: [], rushBest: 0, rushLast: null, daily: {}, dkeys: {}, missRun: 0, ptips: {}, tipOff: 0, diff: DIFF0, lkeys: {} };
   for (const k in defaults) if (S[k] === undefined || S[k] === null) S[k] = JSON.parse(JSON.stringify(defaults[k]));
@@ -381,8 +382,7 @@
     }
     // three misses in a row bring an easier puzzle: the ladder keeps its own count (and stays inside its tier)
     if (cur.mode === 'rated' && !cur.replay) {
-      if (cur.ladder) S.diff.miss = clean ? 0 : failed ? S.diff.miss + 1 : S.diff.miss;
-      else S.missRun = clean ? 0 : failed ? S.missRun + 1 : S.missRun;
+      TR ? TR.trackMiss(S, cur.ladder, clean, failed) : (S.missRun = clean ? 0 : failed ? S.missRun + 1 : S.missRun);
     }
     if (TR && !cur.replay) {
       const tid = TR.tierOf(P.rating).id, st = S.diff.stats[tid] || (S.diff.stats[tid] = [0, 0]);
@@ -655,8 +655,9 @@
     if (dk && mode === 'daily') { load(p, { mode: 'daily', daily: dk, replay: !!S.daily[dk] }); return; }
     // stepping back through your history: played puzzles are practice runs; unplayed ones count as normal (unrated outside
     // Rated, and a puzzle served as unrated ladder practice stays unrated)
-    const lk = TR && S.lkeys[id] ? TR.tierOf(p.rating).id : null;
-    load(p, { mode: mode === 'rated' ? 'rated' : 'practice', replay: replayed(id), ladder: lk, unr: !!lk });
+    // (a rated ladder puzzle keeps its ladder context too, so a miss on it still counts on the ladder, not toward missRun)
+    const lc = TR ? TR.ladderCtx(S.lkeys[id], p.rating) : { ladder: null, unr: false };
+    load(p, { mode: mode === 'rated' ? 'rated' : 'practice', replay: replayed(id), ladder: lc.ladder, unr: lc.unr });
   }
   // fresh = pick a new puzzle for the current mode (ignore the forward history)
   function next(fresh) {
@@ -695,8 +696,9 @@
     // practice can come back to a puzzle you've done (small themes): no XP for that one
     if (mode === 'practice' && replayed(n.id)) ctx.replay = true;
     pushTrail(n.id);
-    if (ctx.unr) S.lkeys[n.id] = 1;
-    if (ctx.unr || Object.keys(S.lkeys).length > 220) {
+    const lkey = TR ? TR.ladderKey(ctx) : 0;
+    if (lkey) S.lkeys[n.id] = lkey;
+    if (lkey || Object.keys(S.lkeys).length > 220) {
       const live = new Set(S.trail);
       for (const k in S.lkeys) if (!live.has(k)) delete S.lkeys[k];
     }

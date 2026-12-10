@@ -48,6 +48,7 @@ func res(best string, lines ...uci.Line) *uci.Result {
 var pz = puzzles.Puzzle{ID: "t1", FEN: "x", Moves: []string{"a7a6", "b1b2", "a6a5", "c1c2"}}
 
 func TestCheck(t *testing.T) {
+	// solver plies: 1 (b1b2) and 3 (c1c2, the final one)
 	tests := []struct {
 		name   string
 		script map[string]*uci.Result
@@ -55,38 +56,83 @@ func TestCheck(t *testing.T) {
 		reason string // substring
 		gap    int
 		plies  int
+		amb    bool
 	}{
 		{"best at every ply", map[string]*uci.Result{
 			"a7a6|":           res("b1b2", line(1, cp(300), "b1b2"), line(2, cp(50), "h2h3")),
 			"a7a6 b1b2 a6a5|": res("c1c2", line(1, mate(1), "c1c2"), line(2, cp(400), "h2h3")),
-		}, true, "best", 250, 2},
-		{"alternative mate on last ply", map[string]*uci.Result{
+		}, true, "best", 250, 2, false},
+		{"first ply not winning", map[string]*uci.Result{
+			"a7a6|": res("b1b2", line(1, cp(100), "b1b2"), line(2, cp(-50), "h2h3")),
+		}, false, "ply 1: not winning, best play scores cp 100", 150, 1, false},
+		{"best move in an equal position gets no free pass", map[string]*uci.Result{
+			"a7a6|": res("b1b2", line(1, cp(0), "b1b2"), line(2, cp(-300), "h2h3")),
+		}, false, "not winning", 300, 1, false},
+		{"just below the winning line", map[string]*uci.Result{
+			"a7a6|": res("b1b2", line(1, cp(149), "b1b2"), line(2, cp(0), "h2h3")),
+		}, false, "not winning", 149, 1, false},
+		{"later ply stops being winning", map[string]*uci.Result{
+			"a7a6|":           res("b1b2", line(1, cp(300), "b1b2"), line(2, cp(50), "h2h3")),
+			"a7a6 b1b2 a6a5|": res("c1c2", line(1, cp(20), "c1c2"), line(2, cp(-200), "h2h3")),
+		}, false, "ply 3: not winning", 220, 2, false},
+		{"later best move keeps a clear edge (cp 143)", map[string]*uci.Result{
+			"a7a6|":           res("b1b2", line(1, cp(300), "b1b2"), line(2, cp(50), "h2h3")),
+			"a7a6 b1b2 a6a5|": res("c1c2", line(1, cp(143), "c1c2"), line(2, cp(-300), "h2h3")),
+		}, true, "best", 250, 2, false},
+		{"later best move below the bar (cp 90)", map[string]*uci.Result{
+			"a7a6|":           res("b1b2", line(1, cp(300), "b1b2"), line(2, cp(50), "h2h3")),
+			"a7a6 b1b2 a6a5|": res("c1c2", line(1, cp(90), "c1c2"), line(2, cp(-300), "h2h3")),
+		}, false, "ply 3: not winning", 250, 2, false},
+		{"alternative checkmate on the final ply", map[string]*uci.Result{
 			"a7a6|":               res("b1b2", line(1, mate(2), "b1b2"), line(2, cp(0), "h2h3")),
 			"a7a6 b1b2 a6a5|":     res("d1d2", line(1, mate(1), "d1d2"), line(2, mate(1), "e1e2")),
 			"a7a6 b1b2 a6a5|c1c2": res("c1c2", line(1, mate(1), "c1c2")),
-		}, true, "mate@3", 0, 2},
-		{"slower mate still accepted", map[string]*uci.Result{
-			"a7a6|":           res("h2h3", line(1, mate(2), "h2h3"), line(2, mate(3), "b1b2")),
+		}, true, "checkmate@3", 0, 2, false},
+		{"final ply: slower mate fails", map[string]*uci.Result{
+			"a7a6|":               res("b1b2", line(1, mate(3), "b1b2"), line(2, cp(0), "h2h3")),
+			"a7a6 b1b2 a6a5|":     res("d1d2", line(1, mate(2), "d1d2"), line(2, cp(500), "e1e2")),
+			"a7a6 b1b2 a6a5|c1c2": res("c1c2", line(1, mate(3), "c1c2")),
+		}, false, "only a checkmate passes", GapCap, 2, false},
+		{"mate within N+2 passes", map[string]*uci.Result{
+			"a7a6|":           res("h2h3", line(1, mate(2), "h2h3"), line(2, mate(4), "b1b2")),
 			"a7a6 b1b2 a6a5|": res("c1c2", line(1, mate(1), "c1c2")),
-		}, true, "mate@1", 1, 2},
-		{"within tolerance", map[string]*uci.Result{
+		}, true, "mate@1", 2, 2, false},
+		{"slow mate fails", map[string]*uci.Result{
+			"a7a6|": res("h2h3", line(1, mate(2), "h2h3"), line(2, mate(5), "b1b2")),
+		}, false, "slow mate", 3, 1, false},
+		{"within tolerance while winning", map[string]*uci.Result{
 			"a7a6|":           res("h2h3", line(1, cp(320), "h2h3"), line(2, cp(300), "b1b2")),
 			"a7a6 b1b2 a6a5|": res("c1c2", line(1, cp(500), "c1c2")),
-		}, true, "tolerance@1(-20cp)", 20, 2},
+		}, true, "tolerance@1(-20cp)", 20, 2, true},
+		{"within tolerance but no longer winning", map[string]*uci.Result{
+			"a7a6|": res("h2h3", line(1, cp(160), "h2h3"), line(2, cp(140), "b1b2")),
+		}, false, "not winning after b1b2", 20, 1, true},
 		{"outside tolerance fails at ply 1", map[string]*uci.Result{
 			"a7a6|":     res("h2h3", line(1, cp(400), "h2h3"), line(2, cp(350), "g2g3")),
-			"a7a6|b1b2": res("b1b2", line(1, cp(100), "b1b2")),
-		}, false, "ply 1: b1b2 scores cp 100, engine prefers h2h3 at cp 400", 50, 1},
+			"a7a6|b1b2": res("b1b2", line(1, cp(200), "b1b2")),
+		}, false, "ply 1: b1b2 scores cp 200, engine prefers h2h3 at cp 400", 50, 1, false},
 		{"illegal solver move", map[string]*uci.Result{
 			"a7a6|": res("h2h3", line(1, cp(400), "h2h3"), line(2, cp(350), "g2g3")),
-		}, false, "not a legal move", 50, 1},
+		}, false, "not a legal move", 50, 1, false},
 		{"no legal move", map[string]*uci.Result{
 			"a7a6|": res("", line(1, mate(0))),
-		}, false, "no legal move", GapCap, 1},
+		}, false, "no legal move", GapCap, 1, false},
 		{"only legal move gives capped gap", map[string]*uci.Result{
-			"a7a6|":           res("b1b2", line(1, cp(-50), "b1b2")),
+			"a7a6|":           res("b1b2", line(1, cp(300), "b1b2")),
 			"a7a6 b1b2 a6a5|": res("c1c2", line(1, mate(3), "c1c2"), line(2, cp(200), "h2h3")),
-		}, true, "best", GapCap, 2},
+		}, true, "best", GapCap, 2, false},
+		{"ambiguous: an equally good alternative", map[string]*uci.Result{
+			"a7a6|":           res("b1b2", line(1, cp(300), "b1b2"), line(2, cp(260), "h2h3")),
+			"a7a6 b1b2 a6a5|": res("c1c2", line(1, cp(500), "c1c2"), line(2, cp(100), "h2h3")),
+		}, true, "best", 40, 2, true},
+		{"not ambiguous at exactly 50cp", map[string]*uci.Result{
+			"a7a6|":           res("b1b2", line(1, cp(300), "b1b2"), line(2, cp(250), "h2h3")),
+			"a7a6 b1b2 a6a5|": res("c1c2", line(1, cp(500), "c1c2"), line(2, cp(100), "h2h3")),
+		}, true, "best", 50, 2, false},
+		{"forced mate with equal alternatives is not ambiguous", map[string]*uci.Result{
+			"a7a6|":           res("b1b2", line(1, mate(2), "b1b2"), line(2, mate(2), "h2h3")),
+			"a7a6 b1b2 a6a5|": res("c1c2", line(1, mate(1), "c1c2"), line(2, mate(1), "h2h3")),
+		}, true, "best", 0, 2, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,7 +141,7 @@ func TestCheck(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.OK != tc.ok || !strings.Contains(r.Reason, tc.reason) || r.MinGapCp != tc.gap || r.Plies != tc.plies {
+			if r.OK != tc.ok || !strings.Contains(r.Reason, tc.reason) || r.MinGapCp != tc.gap || r.Plies != tc.plies || r.Ambiguous != tc.amb {
 				t.Fatalf("got %+v", r)
 			}
 			if r.SFVersion != "Fake 1" || r.Nodes == 0 {
@@ -164,6 +210,20 @@ func TestRunAndSummary(t *testing.T) {
 	WriteSummary(&out, bands, total, reasons)
 	if !strings.Contains(out.String(), "400-599") || !strings.Contains(out.String(), "75.0%") {
 		t.Fatalf("summary:\n%s", out.String())
+	}
+}
+
+func TestSummaryCountsAmbiguousPerBand(t *testing.T) {
+	ps := []puzzles.Puzzle{{ID: "a", Rating: 1500}, {ID: "b", Rating: 1550}, {ID: "c", Rating: 1700}}
+	recs := []Record{{ID: "a", OK: true, Ambiguous: true, Reason: "best"}, {ID: "b", OK: false, Reason: "ply 1: not winning, best play scores cp 20"}, {ID: "c", OK: true, Ambiguous: true, Reason: "best"}}
+	bands, total, reasons := Summarize(recs, ps, 200)
+	if len(bands) != 2 || bands[0].Ambiguous != 1 || bands[1].Ambiguous != 1 || total.Ambiguous != 2 || reasons["fail: not winning"] != 1 {
+		t.Fatalf("%+v %+v %v", bands, total, reasons)
+	}
+	var out bytes.Buffer
+	WriteSummary(&out, bands, total, reasons)
+	if !strings.Contains(out.String(), "ambiguous") {
+		t.Fatal(out.String())
 	}
 }
 

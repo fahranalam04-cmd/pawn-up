@@ -156,6 +156,7 @@ type Band struct {
 	N, Pass   int
 	MedianGap int
 	Clear     int // passed with minGapCp >= ClearGap
+	Ambiguous int // records marked ambiguous (passed or not)
 }
 
 // ClearGap is the PV1-PV2 gap (cp) above which a summary counts the solution as a clear "only move" at every ply.
@@ -184,6 +185,10 @@ func Summarize(recs []Record, ps []puzzles.Puzzle, width int) (bands []Band, tot
 		}
 		b.N++
 		total.N++
+		if r.Ambiguous {
+			b.Ambiguous++
+			total.Ambiguous++
+		}
 		gaps[lo] = append(gaps[lo], r.MinGapCp)
 		allGaps = append(allGaps, r.MinGapCp)
 		if r.OK {
@@ -212,6 +217,10 @@ func reasonKind(r Record) string {
 			return "fail: illegal move"
 		case strings.Contains(r.Reason, "no legal move"):
 			return "fail: no legal move"
+		case strings.Contains(r.Reason, "not winning"):
+			return "fail: not winning"
+		case strings.Contains(r.Reason, "slow mate"), strings.Contains(r.Reason, "only a checkmate"):
+			return "fail: slow or missing mate"
 		default:
 			return "fail: not best and outside tolerance"
 		}
@@ -240,9 +249,9 @@ func median(xs []int) int {
 func WriteSummary(w io.Writer, bands []Band, total Band, reasons map[string]int) {
 	bw := bufio.NewWriter(w)
 	defer bw.Flush()
-	fmt.Fprintf(bw, "%-11s %6s %6s %7s %10s %13s\n", "rating", "n", "pass", "pass%", "medianGap", "clear(>=100)")
+	fmt.Fprintf(bw, "%-11s %6s %6s %7s %10s %13s %10s\n", "rating", "n", "pass", "pass%", "medianGap", "clear(>=100)", "ambiguous")
 	row := func(label string, b Band) {
-		fmt.Fprintf(bw, "%-11s %6d %6d %6.1f%% %10d %12.1f%%\n", label, b.N, b.Pass, pct(b.Pass, b.N), b.MedianGap, pct(b.Clear, b.N))
+		fmt.Fprintf(bw, "%-11s %6d %6d %6.1f%% %10d %12.1f%% %10d\n", label, b.N, b.Pass, pct(b.Pass, b.N), b.MedianGap, pct(b.Clear, b.N), b.Ambiguous)
 	}
 	for _, b := range bands {
 		row(fmt.Sprintf("%d-%d", b.Lo, b.Hi), b)

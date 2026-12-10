@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -333,5 +334,106 @@ func TestStockfishMateInOne(t *testing.T) {
 	}
 	if r.BestMove != "" || len(r.Lines) != 1 || !r.Lines[0].Score.IsMate || r.Lines[0].Score.Mate != 0 {
 		t.Fatalf("mated position: %q %+v", r.BestMove, r.Lines)
+	}
+}
+
+// An engine that dies mid-search gives that request a clean error and is replaced; the pool keeps serving.
+func TestPoolEngineDiesMidSearch(t *testing.T) {
+	var mu sync.Mutex
+	started := 0
+	factory := func(ctx context.Context) (Searcher, error) {
+		mu.Lock()
+		started++
+		m := "normal"
+		if started == 1 {
+			m = "crash"
+		}
+		mu.Unlock()
+		return Start(ctx, fakeOpts(m))
+	}
+	p, err := NewPool(context.Background(), 1, factory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := p.Analyze(ctx, Request{Nodes: 1}); err == nil {
+		t.Fatal("want an error from the crashed engine")
+	}
+	for i := 0; i < 3; i++ { // Acquire waits for the replacement
+		if _, err := p.Analyze(ctx, Request{Nodes: 1}); err != nil {
+			t.Fatalf("after replacement: %v", err)
+		}
+	}
+	if p.Alive() != 1 {
+		t.Errorf("alive %d, want 1", p.Alive())
+	}
+}
+
+// countingSearcher tracks how many instances are open so a leak after Close shows up.
+type countingSearcher struct {
+	open  *atomic.Int64
+	dead  atomic.Bool
+	close sync.Once
+}
+
+func (c *countingSearcher) Analyze(context.Context, Request) (*Result, error) { return &Result{}, nil }
+func (c *countingSearcher) NewGame(context.Context) error                     { return nil }
+func (c *countingSearcher) Alive() bool                                       { return !c.dead.Load() }
+func (c *countingSearcher) Name() string                                      { return "Count" }
+func (c *countingSearcher) Close() error {
+	c.close.Do(func() { c.open.Add(-1) })
+	return nil
+}
+
+// Many goroutines Acquire/Release (some engines "die") while Close runs: no panic, and every engine is closed.
+func TestPoolCloseRacesRelease(t *testing.T) {
+	for round := 0; round < 50; round++ {
+		var open atomic.Int64
+		factory := func(context.Context) (Searcher, error) {
+			open.Add(1)
+			return &countingSearcher{open: &open}, nil
+		}
+		p, err := NewPool(context.Background(), 4, factory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for g := 0; g < 16; g++ {
+			wg.Add(1)
+			go func(g int) {
+				defer wg.Done()
+				for i := 0; i < 20; i++ {
+					ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+					s, err := p.Acquire(ctx)
+					cancel()
+					if err != nil {
+						if errors.Is(err, ErrPoolClosed) {
+							return
+						}
+						continue
+					}
+					if (g+i)%3 == 0 {
+						s.(*countingSearcher).dead.Store(true)
+					}
+					p.Release(s)
+				}
+			}(g)
+		}
+		time.Sleep(time.Duration(round%5) * time.Millisecond)
+		p.Close()
+		wg.Wait()
+		p.Close() // idempotent
+		deadline := time.Now().Add(2 * time.Second)
+		for open.Load() != 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if n := open.Load(); n != 0 {
+			t.Fatalf("round %d: %d engines left open after Close", round, n)
+		}
+		if p.Alive() != 0 {
+			t.Fatalf("round %d: alive %d after Close", round, p.Alive())
+		}
 	}
 }

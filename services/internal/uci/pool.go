@@ -27,6 +27,8 @@ type Pool struct {
 	alive   atomic.Int64
 	name    atomic.Value // string
 	closeMu sync.Once
+	mu      sync.Mutex // guards closed and wg.Add against Close
+	closed  bool
 }
 
 // NewPool starts size engines. It fails if any engine fails to start.
@@ -79,23 +81,27 @@ func (p *Pool) Acquire(ctx context.Context) (Searcher, error) {
 	}
 }
 
-// Release returns an engine. Dead engines are closed and replaced asynchronously.
+// Release returns an engine. Dead engines are closed and replaced asynchronously. After Close the engine is
+// closed instead of being returned or replaced, so no process outlives the pool.
 func (p *Pool) Release(s Searcher) {
 	p.inUse.Add(-1)
-	select {
-	case <-p.done:
+	alive := s.Alive()
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
 		_ = s.Close()
 		p.alive.Add(-1)
 		return
-	default:
 	}
-	if s.Alive() {
-		p.idle <- s // never blocks: at most size engines exist
+	if alive {
+		p.idle <- s // never blocks: at most size engines exist; Close drains idle after setting closed
+		p.mu.Unlock()
 		return
 	}
+	p.wg.Add(1) // under mu, so it cannot land after Close has started wg.Wait
+	p.mu.Unlock()
 	_ = s.Close()
 	p.alive.Add(-1)
-	p.wg.Add(1)
 	go p.replace()
 }
 
@@ -138,7 +144,10 @@ func (p *Pool) Analyze(ctx context.Context, req Request) (*Result, error) {
 // Close stops all idle engines and waits for replacement goroutines. Engines still acquired are closed when released.
 func (p *Pool) Close() {
 	p.closeMu.Do(func() {
+		p.mu.Lock()
+		p.closed = true
 		close(p.done)
+		p.mu.Unlock()
 		p.wg.Wait()
 		for {
 			select {
