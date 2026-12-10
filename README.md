@@ -56,7 +56,17 @@ The service layout, API reference and exactly what CI proves are in [services/RE
 
 ## Verification results
 
-<!-- VERIFY-RESULTS -->
+Every puzzle rated 1500 or higher was re-checked with native Stockfish 19 at a fixed 300k nodes per search, with MultiPV 2, Threads=1 (reproducible) and 8 workers. The full rules are in [services/README.md](services/README.md#what-cmdverify-checks-and-what-it-does-not), and the manifest is in [docs/verify/](docs/verify/).
+
+| | Puzzles |
+|---|---:|
+| Checked in the first pass | 9,000 |
+| Passed (solution best at every move, or an equal forced mate) | 8,896 (98.8%) |
+| Rejected: position not clearly winning for the solver at the first move | 104 |
+| Replacements drawn from the database and checked | 104, all passed |
+| **Puzzles rated 1500+ in the shipped pool that passed the check** | **9,000 of 9,000** |
+
+The pass rate falls as puzzles get harder: 99.2% at 1400–1599, 98.6% at 2400–2599, 96.6% at 2600–2799 and 94.0% at 2800+. Hard puzzles have narrower margins, which a fixed node budget resolves less reliably. The gate is deliberately conservative: some rejected puzzles are probably fine at a deeper search (one scored +31 at 300k nodes and +282 at 3M). A wrongly dropped puzzle costs nothing, while a broken one in the pool would teach the wrong move. In the shipped pool, the median gap between the best and second-best move is 566 cp. 99.3% of puzzles have a gap of at least 100 cp at every solver move, so the solution really is the only good move. Two puzzles in the shipped pool are flagged ambiguous: somewhere in the line, an alternative move scores within 50 cp of the solution. With 8 workers on a desktop CPU, the check averaged 0.21 s per puzzle.
 
 ## Run it
 
