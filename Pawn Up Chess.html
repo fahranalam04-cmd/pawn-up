@@ -5226,7 +5226,7 @@ var Chess=function(r){var u="b",s="w",l=-1,_="p",A="n",S="b",m="r",y="q",p="k",t
     const later2 = Object.keys(S.review).filter(known).map((id) => S.review[id][1]).sort((a, b) => a - b)[0];
     const when = later2 === undefined ? '' : later2 <= today() ? ' More are waiting for tomorrow.' : ' Next one due ' + prettyDay(pz.keyOfNum(later2)) + '.';
     setFeedback('good', capped ? 'That’s ' + pz.REVIEW_CAP + ' reviews for today' : 'Nothing to review right now',
-      '<p>' + (capped ? 'Enough for one day; reviews work best spaced out.' : Object.keys(S.review).length ? 'You’re all caught up.' : 'Puzzles you miss (or solve with a hint) come back here a few days later.') + when + '</p>');
+      '<p>' + (capped ? 'Enough for one day; reviews work best spaced out.' : Object.keys(S.review).filter(known).length ? 'You’re all caught up.' : 'Puzzles you miss (or solve with a hint) come back here a few days later.') + when + '</p>');
     syncButtons(); renderMode();
   }
   function back() {

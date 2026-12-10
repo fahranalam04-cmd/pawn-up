@@ -103,7 +103,74 @@ const pick = (id, data) => els[id].fire('click', { dataset: data, closest() { re
 let steps = 0;
 const ok = (msg) => { steps++; console.log('ok', msg); };
 
+// ---------- saves that name puzzle ids the pool no longer has (ids dropped between releases) ----------
+// Boots the page script in a fresh stub environment per saved state; nothing may throw, the board must show a valid pool puzzle,
+// and Next / Back must keep working.
+const GONE = ['0HONH', '8769R', 'Pvvrc', 'PU8NB', 'STxLw', 'F6ewT', 'Ezelh'];
+async function missingIdsCheck() {
+  const poolIds = new Set(ALL.map((p) => p.id));
+  GONE.forEach((id) => assert.ok(!poolIds.has(id), id + ' is meant to be absent from the pool'));
+  const real = ALL.filter((p) => p.rating >= 500 && p.rating < 800);
+  const dayKey = pz.dayKey(new Date());
+  const base = () => ({
+    rating: 600, solved: [GONE[0], real[0].id], missed: [GONE[1], real[1].id], seen: GONE.concat([real[0].id, real[1].id]), fin: [GONE[2]],
+    history: ['ok', 'bad'], played: 5, pieces: 'cburnett', seenV: 1, classicV: 1, v3: 1,
+    trail: [real[2].id, GONE[3], GONE[4]], pos: 2, revRecent: [GONE[5], GONE[0]], revDay: { d: dayKey, n: 0 },
+    review: { [GONE[0]]: [0, 0], [GONE[1]]: [2, 0], [GONE[2]]: [0, 1] },
+    lkeys: { [GONE[3]]: 2, [GONE[4]]: 1 }, dkeys: { [GONE[3]]: dayKey }, daily: { [dayKey]: 'ok' },
+    diff: { kind: 'tier', off: 0, tier: 'starter', rated: true, miss: 1, stats: { starter: [2, 3] } }
+  });
+  const cases = [
+    ['rated, current puzzle missing', (s) => { s.pmode = 'rated'; }],
+    ['rated, whole trail missing', (s) => { s.pmode = 'rated'; s.trail = GONE.slice(); s.pos = 3; }],
+    ['pos beyond a trail that shrinks', (s) => { s.pmode = 'rated'; s.trail = [GONE[0], real[3].id, GONE[1]]; s.pos = 0; }],
+    ['review, only missing ids in the queue', (s) => { s.pmode = 'review'; }],
+    ['review, missing ids plus one real one due', (s) => { s.pmode = 'review'; s.review[real[4].id] = [0, 0]; }],
+    ['practice', (s) => { s.pmode = 'practice'; s.pthemes = ['fork']; }],
+    ['daily with missing keys', (s) => { s.pmode = 'daily'; }],
+    ['offset difficulty', (s) => { s.pmode = 'rated'; s.diff = { kind: 'offset', off: 300, tier: 'gone', stats: {} }; }],
+  ];
+  for (const [name, mut] of cases) {
+    const st = {}, els2 = {}, boards2 = [];
+    const doc = { ...document, getElementById: (id) => els2[id] || (els2[id] = new El(id)), documentElement: { dataset: {} }, body: { dataset: { view: 'puzzles' }, appendChild() {} }, addEventListener() {} };
+    const ls = { getItem: (k) => (k in st ? st[k] : null), setItem: (k, v) => { st[k] = String(v); }, removeItem: (k) => { delete st[k]; } };
+    const pu = { sfx: PU.sfx, sound: PU.sound, moveSound: () => {}, Board: class { constructor(el, o) { this.opts = o; boards2.push(this); } set(g) { this.g = g; } clearAnno() {} }, showView: () => {} };
+    const w = { ...win, PU: pu, document: doc, localStorage: ls, addEventListener() {} };
+    w.window = w; w.self = w;
+    const c2 = vm.createContext(w);
+    const saved = base(); mut(saved);
+    st['pawnup.v2'] = JSON.stringify(saved);
+    st['pawnup.prog'] = JSON.stringify({ xp: 50, solved: GONE.slice(), attempts: GONE.map((id) => ({ id })) });
+    try {
+      vm.runInContext(R('progress.js'), c2, { filename: 'progress.js' });
+      vm.runInContext(puzzleScript, c2, { filename: 'puzzle.js' });
+    } catch (e) { assert.fail(name + ': load threw ' + (e.stack || e)); }
+    const D2 = () => pu.puzzles._debug();
+    const valid = (label) => {
+      const d = D2();
+      assert.ok(d.P && poolIds.has(d.P.id) && !GONE.includes(d.P.id), name + ' ' + label + ': shows a pool puzzle, got ' + (d.P && d.P.id));
+      assert.ok(boards2[0] && boards2[0].g, name + ' ' + label + ': board has a position');
+    };
+    valid('on load');
+    for (let i = 0; i < 40 && D2().phase !== 'play'; i++) await sleep(50);
+    if (D2().mode !== 'review' || D2().phase !== 'done') assert.strictEqual(D2().phase, 'play', name + ': never became playable');
+    for (let i = 0; i < 3; i++) {
+      els2.nextBtn.fire('click'); valid('after Next #' + (i + 1));
+      for (let k = 0; k < 40 && D2().phase !== 'play'; k++) await sleep(50);
+    }
+    els2.prevBtn.fire('click'); valid('after Back');
+    els2.prevBtn.fire('click'); valid('after Back x2');
+    const S2 = D2().S;
+    assert.ok(S2.trail.every((id) => poolIds.has(id)), name + ': trail holds only pool ids');
+    // switching to Review afterwards still copes with a queue of only missing ids
+    els2.pzModes.fire('click', { dataset: { mode: 'review' }, closest() { return this; } });
+    for (let k = 0; k < 10; k++) await sleep(30);
+    const d = D2(); assert.ok(!d.P || !GONE.includes(d.P.id), name + ': review never serves a missing id');
+  }
+  ok('saves naming dropped puzzle ids (trail, current, review queue, seen/solved/missed/fin, lkeys, dkeys, daily, tier stats, revRecent, pawnup.prog): ' + cases.length + ' cases load, show a valid puzzle, Next/Back/Review work');
+}
 (async () => {
+  await missingIdsCheck();
   // migration
   let S = D().S;
   assert.strictEqual(S.rating, 612); assert.ok(S.solved.includes('zzOLD1') && S.missed.includes('zzOLD2'));
