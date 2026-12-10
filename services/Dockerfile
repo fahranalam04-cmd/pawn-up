@@ -61,7 +61,8 @@ ENTRYPOINT ["/app/api"]
 FROM ${NODE_IMAGE} AS page
 WORKDIR /repo
 COPY src/ ./src/
-RUN mkdir -p /out && node src/build.js /out/index.html
+# build-standalone wraps the page in a full document (doctype, charset) and inlines chess.js, so it needs no CDN
+RUN mkdir -p /out && node src/build.js /tmp/page.html && node src/build-standalone.js /tmp/page.html /out/index.html
 
 # ---- web: static page on unprivileged nginx (uid 101, port 8080) ----
 FROM ${WEB_RUNTIME} AS web

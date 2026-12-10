@@ -100,7 +100,9 @@ jobs:
         run: |
           docker run -d --name web --read-only --tmpfs /tmp --cap-drop ALL -p 8081:8080 pawn-up-web:ci
           for i in $(seq 1 30); do curl -fsS localhost:8081/healthz && break; sleep 1; done
-          curl -fsS localhost:8081/ | grep -q "<html"
+          # save first: grep -q exits early, and under pipefail curl would then fail with a write error
+          curl -fsS -o /tmp/page.html localhost:8081/
+          grep -q "<title>Pawn Up" /tmp/page.html
           docker rm -f web
       - name: create kind cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2

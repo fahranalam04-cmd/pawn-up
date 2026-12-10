@@ -26,7 +26,9 @@ jobs:
       - name: build page
         run: |
           mkdir -p _site
-          node src/build.js _site/index.html
+          node src/build.js _site/page.html
+          node src/build-standalone.js _site/page.html _site/index.html
+          rm _site/page.html
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
