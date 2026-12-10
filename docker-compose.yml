@@ -1,0 +1,42 @@
+# Local stack: the API (with Stockfish) on :8080 and the static page on :8081.
+#   docker compose up --build
+# Both containers run as non-root with a read-only root filesystem.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      target: api
+    image: pawn-up-api:dev
+    ports:
+      - "8080:8080"
+    environment:
+      ENGINE_POOL_SIZE: "2"
+      ENGINE_THREADS: "1"
+      ENGINE_HASH_MB: "32"
+      ANALYZE_MAX_INFLIGHT: "4"
+      ANALYZE_TIMEOUT: "10s"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      target: web
+    image: pawn-up-web:dev
+    ports:
+      - "8081:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped

@@ -1,0 +1,14 @@
+# Build context is the repo root (services/Dockerfile needs src/ for data and the page build).
+.git
+.github
+.claude
+data
+docs
+node_modules
+**/*.log
+*.html
+services/.bin
+services/**/*.jsonl
+src/tools
+src/*.old.*
+src/puzzles.orig.json

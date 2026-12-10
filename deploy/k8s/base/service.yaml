@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: pawn-up-api
+  labels:
+    app.kubernetes.io/name: pawn-up-api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: pawn-up-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
