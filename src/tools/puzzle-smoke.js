@@ -70,7 +70,9 @@ store['pawnup.v2'] = JSON.stringify({
   seen: [inSet[0].id, inSet[1].id, inSet[2].id, inSet[3].id, 'zzOLD1', 'zzOLD2'], history: ['ok', 'bad', 'ok'], filter: 'fork',
   played: 40, pieces: 'cburnett', trail: ['zzOLD3', forkOne.id], pos: 1, seenV: 1, classicV: 1
 });
-const puzzleScript = (R('puzzle.head.js') + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
+const tiersScript = R('tiers.js').replace('/*TIERS*/null', () => R('tiers.json').trim());
+const puzzleScript = (R('puzzle.head.js') + tiersScript + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
+const TIERS = JSON.parse(R('tiers.json'));
 vm.runInContext(R('progress.js'), ctx, { filename: 'progress.js' });
 vm.runInContext(puzzleScript, ctx, { filename: 'puzzle.js' });
 
@@ -109,7 +111,11 @@ const ok = (msg) => { steps++; console.log('ok', msg); };
   assert.ok(S.review[inSet[2].id] && !S.review.zzOLD2);
   assert.ok(PU.progress.state().xp >= 20); assert.strictEqual(PU.progress.state().hist[0][1], 612);
   assert.ok(!S.trail.includes('zzOLD3'));
-  ok('v2 save migrated: rating kept, fork filter -> Practice, misses -> Review, XP imported, unknown ids ignored');
+  // a save from before the Difficulty control gets the default: Normal (the old Rated behaviour), its tier preset to the rating's
+  const same = (a, b, m) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), m);   // objects from the vm realm
+  same(S.diff, { kind: 'offset', off: 0, tier: 'starter', rated: false, miss: 0, stats: {} });
+  same(PU.puzzles.difficulty(), { kind: 'offset', off: 0, tier: 'starter', rated: false });
+  ok('v2 save migrated: rating kept, fork filter -> Practice, misses -> Review, XP imported, unknown ids ignored, difficulty defaults to Normal');
 
   // practice
   await waitPlay();
@@ -297,15 +303,74 @@ const ok = (msg) => { steps++; console.log('ok', msg); };
   PU.puzzles.practice([tiny]);
   for (let i = 0; i < 6; i++) { await waitPlay(); assert.ok(pz.matches(D().P, tiny)); click('skipBtn'); }
   await waitPlay();
-  PU.puzzles.practice(['vukovicMate']);   // no puzzles in this set: dropped, falls back to other themes
+  // a theme with no puzzles in this set is dropped and other themes are used (since the harder tiers arrived every
+  // Lichess mate pattern has puzzles, so use a pattern name the set doesn't have)
+  const none = Object.keys(pz.PATTERNS).find((t) => !ALL.some((p) => p.themes.includes(t))) || 'noSuchMate';
+  PU.puzzles.practice([none]);
   await waitPlay();
-  assert.ok(!D().S.pthemes.includes('vukovicMate'));
+  assert.ok(!D().S.pthemes.includes(none));
   ok('thin practice themes cycle; empty themes are dropped (' + tiny + ')');
+
+  // difficulty: a tier (unrated by default), its miss drift, offsets (rated), and Back never rates a ladder puzzle
+  pick('pzModes', { mode: 'rated' });
+  await waitPlay();
+  assert.strictEqual(els.diffCard.hidden, false, 'Difficulty shows in Rated');
+  click('diffToggle');
+  assert.strictEqual(els.diffBody.hidden, false); assert.strictEqual(els.diffToggle.attrs['aria-expanded'], 'true');
+  const gm = TIERS.find((t) => t.id === 'grandmaster');
+  const missL = D().S.missRun, rL = D().S.rating, histL = PU.progress.state().hist.length, playedL = D().S.played, xpL = PU.progress.state().xp;
+  pick('diffBody', { tier: 'grandmaster' });
+  await waitPlay();
+  assert.ok(D().P.rating >= gm.min && D().P.rating <= gm.max, 'ladder puzzle in its tier: ' + D().P.rating);
+  assert.strictEqual(D().cur.unr, true); assert.ok(/^Unrated/.test(els.pzNum.textContent), els.pzNum.textContent);
+  assert.strictEqual(els.pzTier.textContent, 'Grandmaster'); assert.ok(/Grandmaster \(2400–2699\)/.test(els.diffInfo.innerHTML));
+  assert.strictEqual(els.diffRatedWrap.hidden, false);
+  await solve();
+  assert.strictEqual(D().S.rating, rL, 'an unrated ladder solve leaves the rating alone');
+  assert.strictEqual(D().S.played, playedL); assert.strictEqual(PU.progress.state().hist.length, histL, 'no rating-history point');
+  assert.ok(PU.progress.state().xp > xpL, 'XP still counts');
+  assert.strictEqual(JSON.stringify(D().S.diff.stats.grandmaster), '[1,1]');
+  for (let k = 1; k <= 3; k++) {
+    click('nextBtn'); await wrongMove();
+    assert.strictEqual(D().S.rating, rL, 'an unrated ladder miss leaves the rating alone');
+    await sleep(900); click('solBtn');
+    assert.strictEqual(D().S.diff.miss, k);
+    assert.ok(D().P.rating >= gm.min && D().P.rating <= gm.max);
+    await sleep(100);
+  }
+  click('nextBtn'); await waitPlay();
+  const low = D().P;
+  assert.ok(low.rating >= gm.min && low.rating <= gm.min + 100, 'three misses drift to the bottom of the tier: ' + low.rating);
+  assert.strictEqual(D().S.missRun, missL, 'the rated miss run is untouched by the ladder');
+  // switch to Harder: rated, centred on rating + 300; Back onto the unplayed ladder puzzle keeps it unrated
+  D().S.missRun = 0;   // earlier steps left 3 rated misses in a row, which would serve one easier puzzle first
+  pick('diffBody', { off: '300' });
+  await waitPlay();
+  assert.strictEqual(D().cur.unr, false); assert.ok(/^Rated/.test(els.pzNum.textContent));
+  const tH = Math.max(400, rL + 300);
+  assert.ok(D().P.rating >= tH - 150 && D().P.rating <= tH + 100, 'Harder puzzle near ' + tH + ': ' + D().P.rating);
+  click('prevBtn'); await waitPlay();
+  assert.strictEqual(D().P.id, low.id); assert.strictEqual(D().cur.unr, true, 'Back onto a ladder puzzle stays unrated'); assert.strictEqual(D().cur.replay, false);
+  await solve();
+  assert.strictEqual(D().S.rating, rL);
+  // the rated switch: ladder puzzles then count like any rated puzzle
+  pick('diffBody', { tier: 'club' });
+  els.diffRated.fire('change', { checked: true });
+  click('nextBtn'); await waitPlay();
+  assert.strictEqual(D().cur.unr, false); assert.ok(D().P.rating >= 1200 && D().P.rating <= 1499);
+  await solve();
+  assert.ok(D().S.rating > rL, 'a rated ladder solve moves the rating');
+  pick('diffBody', { off: '0' });
+  await waitPlay();
+  assert.strictEqual(JSON.stringify(PU.puzzles.difficulty()), JSON.stringify({ kind: 'offset', off: 0, tier: 'club', rated: true }));
+  assert.ok(/^Normal/.test(els.diffNow.textContent), els.diffNow.textContent);
+  ok('difficulty: Grandmaster tier unrated (rating, history untouched; per-tier stats), 3 misses drift low, Harder is rated near R+300, Back keeps ladder puzzles unrated, rated switch');
 
   // persistence
   PU.progress.flush();
   const saved = JSON.parse(store['pawnup.v2']), prog = JSON.parse(store['pawnup.prog']);
   assert.ok(saved.solved.includes('zzOLD1') && saved.v3 === 1 && saved.rating === D().S.rating);
+  assert.ok(saved.diff && saved.diff.kind === 'offset' && saved.diff.stats.grandmaster[1] >= 4, 'difficulty saved in pawnup.v2');
   assert.ok(prog.xp > 0 && prog.hist.length >= 3 && prog.themes);
   const st = PU.progress.state();
   console.log('progress:', JSON.stringify({ level: st.level, xp: st.xp, today: st.today, streak: st.streak, themes: Object.keys(st.themes).length, hist: st.hist.length }));

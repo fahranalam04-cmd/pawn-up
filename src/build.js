@@ -3,7 +3,10 @@
 // Order matters: core.js (board, sounds, piece sets) and coach.js come before the modules that use them; maia.js before play.js.
 const fs = require('fs'), path = require('path');
 const R = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
-const puzzle = (R('puzzle.head.js') + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
+// tiers.js (difficulty ladder and offsets) sits between the pure puzzle logic and the Puzzles tab; tiers.json is inlined
+// into it (the Go API reads the same file)
+const tiers = R('tiers.js').replace('/*TIERS*/null', () => JSON.stringify(JSON.parse(R('tiers.json'))));
+const puzzle = (R('puzzle.head.js') + tiers + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
 const sounds = JSON.stringify(Object.fromEntries(['move', 'move2', 'capture', 'medium', 'soft'].map((k) => [k, fs.readFileSync(path.join(__dirname, 'sounds', k + '.mp3')).toString('base64')])));
 const play = R('play.js').replace('/*BOOK*/', () => R('book.json').trim());
 const s = [

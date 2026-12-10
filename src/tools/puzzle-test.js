@@ -12,10 +12,12 @@ const pct = (n, d) => (100 * n / d).toFixed(0) + '%';
 const share = (list, f) => { const c = {}; list.forEach((p) => { const k = f(p); c[k] = (c[k] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, n]) => k + ' ' + pct(n, list.length)).join(', '); };
 
 // ---------- data ----------
-t('data: v3 format, ~15k puzzles rated 300-1999', () => {
+t('data: v3 format, ~13.5k beginner puzzles under 1500 and ~22.5k in all, rated 300-2999', () => {
   assert.strictEqual(DATA.v, 3);
-  assert.ok(PUZZLES.length >= 13000 && PUZZLES.length <= 16000, 'count ' + PUZZLES.length);
-  assert.ok(PUZZLES.every((p) => p.rating >= 300 && p.rating < 2000));
+  const low = PUZZLES.filter((p) => p.rating < 1500).length;
+  assert.ok(low >= 13000 && low <= 14000, 'count under 1500: ' + low);
+  assert.ok(PUZZLES.length >= 21000 && PUZZLES.length <= 24000, 'count ' + PUZZLES.length);
+  assert.ok(PUZZLES.every((p) => p.rating >= 300 && p.rating < 3000));
 });
 t('data: unique ids, one puzzle per game', () => {
   assert.strictEqual(new Set(PUZZLES.map((p) => p.id)).size, PUZZLES.length);
@@ -40,9 +42,11 @@ t('data: every puzzle has a phase and length tag, and themes decode to names', (
     assert.ok(p.themes.every((x) => typeof x === 'string' && x.length > 2), p.id + ' themes');
   }
 });
-t('data: solver plies <= 6 under 700 and <= 8 above; no mate-in-3+ under 800', () => {
+// the harder tiers allow longer lines (make-puzzles.js HIGH_BANDS, docs/research/tiers.md section 3)
+const plyCap = (r) => (r < 700 ? 6 : r < 1500 ? 8 : r < 1800 ? 9 : r < 2100 ? 11 : r < 2400 ? 13 : r < 2700 ? 15 : 17);
+t('data: solver plies <= 6 under 700, <= 8 under 1500, then per tier up to 17; no mate-in-3+ under 800', () => {
   for (const p of PUZZLES) {
-    assert.ok(p.moves.length - 1 <= (p.rating < 700 ? 6 : 8), p.id);
+    assert.ok(p.moves.length - 1 <= plyCap(p.rating), p.id);
     if (p.rating < 800) assert.ok(!p.themes.some((x) => /mateIn[345]/.test(x)), p.id);
   }
 });

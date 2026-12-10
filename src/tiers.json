@@ -1,0 +1,10 @@
+[
+  {"id":"starter","name":"Starter","min":0,"max":899,"scale":"lichess-puzzle","blurb":"One- and two-move tactics: 9 in 10 puzzles take one or two of your moves. Spot the single forcing idea, like a fork, a pin or mate in one."},
+  {"id":"improver","name":"Improver","min":900,"max":1199,"scale":"lichess-puzzle","blurb":"Short combinations: most puzzles are two moves, and about 1 in 5 runs to three or more. Work out your opponent's replies before you move."},
+  {"id":"club","name":"Club","min":1200,"max":1499,"scale":"lichess-puzzle","blurb":"About a third of puzzles need three or more moves, and sacrifices get more common. Hold a short line in your head, even when not every move is a check or capture."},
+  {"id":"advanced","name":"Advanced","min":1500,"max":1799,"scale":"lichess-puzzle","blurb":"Three-move lines are almost as common as two-move ones. Calculate accurately, often after a first-move sacrifice or a defensive resource."},
+  {"id":"expert","name":"Expert","min":1800,"max":2099,"scale":"lichess-puzzle","blurb":"Usually three moves deep, and 1-move puzzles all but vanish. About 1 in 11 key moves is defensive and 1 in 17 is a quiet move rather than a check or capture."},
+  {"id":"master","name":"Master","min":2100,"max":2399,"scale":"lichess-puzzle","blurb":"Two-thirds of puzzles are long lines. About 1 in 10 key moves is quiet and 1 in 7 is defensive: the winning move often isn't a check, capture or threat."},
+  {"id":"grandmaster","name":"Grandmaster","min":2400,"max":2699,"scale":"lichess-puzzle","blurb":"Over a third are very long (four or more of your moves). About 1 in 6 key moves is quiet and 1 in 5 is a defensive only-move; mates are rare."},
+  {"id":"supergm","name":"Super-GM","min":2700,"max":3399,"scale":"lichess-puzzle","blurb":"Deep, non-forcing calculation, mostly in endgames: nearly half are very long, about 1 in 4 key moves is quiet and 1 in 4 is defensive. The first move rarely looks like a tactic."}
+]
