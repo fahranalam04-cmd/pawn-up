@@ -1,0 +1,40 @@
+Pawn Up is licensed under the GNU General Public License v3.0 (see LICENSE),
+because it bundles Stockfish and Maia, which are GPL-3.0.
+
+Third-party components
+----------------------
+
+Stockfish 19 (lite, single-threaded WebAssembly build), in src/vendor/
+  Copyright (C) the Stockfish developers. GPL-3.0. See src/vendor/stockfish-COPYING.txt.
+  https://github.com/official-stockfish/Stockfish
+  The browser build is Stockfish.js (https://github.com/nmrugg/stockfish.js), GPL-3.0.
+
+Stockfish (native binary), downloaded into the API container image at build time
+  GPL-3.0. Source: https://github.com/official-stockfish/Stockfish
+
+Maia chess networks (maia-1100, maia-1500, maia-1900), quantised into src/maia-weights.json
+  CSSLab, University of Toronto. GPL-3.0.
+  https://github.com/CSSLab/maia-chess
+
+chess.js, in src/vendor/chess.min.js
+  Copyright (c) Jeff Hlywa. BSD 2-Clause.
+  https://github.com/jhlywa/chess.js
+
+Lichess puzzle database, sampled into src/puzzles.json
+  Lichess.org, released under CC0 1.0 (public domain).
+  https://database.lichess.org/#puzzles
+
+Lichess chess-openings, used for opening lessons and src/book.json
+  CC0 1.0. https://github.com/lichess-org/chess-openings
+
+Classic pieces: the cburnett set by Colin M.L. Burnett, CC BY-SA 3.0 / GPL / BSD (triple licensed).
+  https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces
+
+Neo-style pieces: original artwork drawn by src/tools/make-neo.js for this project.
+
+Sounds, in src/sounds/
+  Recordings from Freesound (Amatsuuu "Chess_foley", JJTaynos "Chess Pieces Move (Close)",
+  MattyCauldron "Chess Pieces", mh2o "chess_move_on_alabaster") and Kenney's Impact Sounds,
+  all CC0 1.0. Trimmed and normalised. See src/sounds/CREDITS.txt.
+
+Fonts: Atkinson Hyperlegible and Bricolage Grotesque, loaded from Google Fonts, SIL Open Font License 1.1.
