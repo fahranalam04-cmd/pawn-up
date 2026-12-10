@@ -4,7 +4,7 @@
 
 Pawn Up is a single-file browser chess trainer, published as a claude.ai artifact. It is built from `src/` by `node src/build.js`, which writes `pawn-up.html`.
 
-The user is a beginner, about 393 on chess.com. They compare everything to chess.com.
+The target player is a beginner (around 400), used to mainstream chess sites.
 
 What already exists:
 - **Puzzles** (`src/puzzle.head.js` + `src/puzzle.tail.js`; data in `src/puzzles.json`):
@@ -16,7 +16,7 @@ What already exists:
 - **Openings**: lessons built on lichess-org/chess-openings (CC0) plus a book (`src/book.json`), with a practice mode and "Five opening rules".
 - Look and sounds: a chess.com-like dark green theme and Classic (cburnett) pieces. The sounds were hand-picked by the user, so **do not change sounds, the default pieces, the one-click hint or the move badge**.
 
-## The user's complaints
+## Problems to solve
 
 1. Puzzles feel repetitive, with no variety. Measured: about 70% of puzzles in the 400–600 band are tagged endgame, mostly pawn pushes and mate-in-N.
 2. There's no sense of progression like chess.com's (points, levels, a progress board). They want progression to be optional, so they can grind fast without it.

@@ -8,7 +8,7 @@ A browser chess trainer with rated puzzles from beginner to 2700+, bots that pla
 
 - **22,475 puzzles across eight difficulty tiers**, from Starter to Super-GM (2700+), sampled from the 6.16M-puzzle Lichess database (CC0). Each tier's description comes from a census of the full database, not guesswork.
 - **Two ways to pick difficulty.** The tier ladder is unrated practice inside a fixed band. The relative offsets (Easier −300, Normal, Harder +300, Hardest +600) stay rated against your own puzzle rating.
-- **Stockfish verification gate.** `cmd/verify` replays every solution under a fixed node budget with MultiPV 2. It checks that each solver move is still the best move (or an alternative forced mate), and failing puzzles are dropped from the pool.
+- **Stockfish verification gate.** `cmd/verify` replays a puzzle's solution under a fixed node budget with MultiPV 2. It checks that each solver move is still the best move (or an alternative forced mate). All 9,000 puzzles rated 1500+ were checked, and the 104 that failed were replaced with ones that pass. The 13,475 puzzles under 1500 come from the earlier beginner pool and have not been run through it.
 - **Go API** with a bounded Stockfish process pool, backpressure (429 when full), per-request timeouts, structured logs and Prometheus metrics.
 - **Containers and Kubernetes:** a distroless non-root image with a read-only root filesystem and a pinned, checksummed Stockfish binary. Kustomize manifests cover a Deployment, HPA, PDB and a verification Job. CI builds the images, deploys them to kind and smoke-tests the live service.
 - **In the browser:** 14 bots from 250 to 3000. Bots from 1100 to 1900 use Maia neural networks, which predict human moves, so they make human-looking mistakes rather than random blunders. Game review labels moves (Best, Mistake, Blunder…) with plain-English explanations.
@@ -89,7 +89,7 @@ cd services && go test ./...
 **The service:**
 
 ```sh
-docker compose up --build    # API on :8080, page on :8081
+docker compose up --build    # API on :8080, page on :8081 (CI builds and runs both images, but not via compose)
 curl localhost:8080/v1/tiers
 curl "localhost:8080/v1/puzzles/random?tier=master"
 curl -X POST localhost:8080/v1/analyze -d '{"fen":"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"}'
@@ -108,7 +108,7 @@ kubectl apply -k deploy/k8s/overlays/kind
 
 ```sh
 node src/tools/tier-census.js                     # per-band statistics
-cd services && go run ./cmd/verify -min-rating 1500 -workers 4 -out ../docs/verify/verify-1500plus.jsonl
+cd services && go run ./cmd/verify -engine /path/to/stockfish -min-rating 1500 -workers 4 -out ../docs/verify/verify-1500plus.jsonl
 cd .. && node src/tools/make-puzzles.js --exclude docs/verify/verify-1500plus.jsonl
 ```
 
