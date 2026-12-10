@@ -2,7 +2,7 @@
 
 A browser chess trainer with rated puzzles from beginner to 2700+, bots that play like humans, and engine-backed game review. Everything runs client-side: the whole app ships as one HTML file with Stockfish 19 compiled to WebAssembly. A Go service in the same repo wraps native Stockfish to re-verify the puzzle set and serve puzzles and analysis over HTTP. It ships as Docker images and Kubernetes manifests, and CI tests it end to end on a kind cluster.
 
-<!-- LIVE-DEMO -->
+**Live demo:** [fahranalam04-cmd.github.io/pawn-up](https://fahranalam04-cmd.github.io/pawn-up/) &nbsp;·&nbsp; [![ci](https://github.com/fahranalam04-cmd/pawn-up/actions/workflows/ci.yml/badge.svg)](https://github.com/fahranalam04-cmd/pawn-up/actions/workflows/ci.yml)
 
 ## Highlights
 
