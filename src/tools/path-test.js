@@ -167,7 +167,7 @@ t('norm: no saved path gets the default for the rating; broken fields are repair
   assert.deepStrictEqual(PA.norm(undefined, 1350, known), PA.fresh(1350));
   assert.deepStrictEqual(PA.norm('junk', 950, known), PA.fresh(950));
   const real = PUZZLES.slice(0, 8).map((p) => p.id);
-  const st = PA.norm({ base: 99, at: [9, 9], open: [3, 'x', -1], done: { '0.1': 7, '9.9': 3, bad: 1 }, used: ['GONE1', real[0], 5], cur: { z: 1, s: 2, ids: real, res: [1, 0, 'y'], miss: 2, xp: 30 }, last: { z: 0, s: 1, ok: 1, n: 7, xp: 90 } }, 400, known);
+  const st = PA.norm({ base: 99, at: [9, 9], open: [3, 'x', -1], done: { '0.1': 7, '9.9': 3, bad: 1 }, used: ['GONE1', real[0], 5], cur: { z: 0, s: 2, ids: real, res: [1, 0, 'y'], miss: 2, xp: 30 }, last: { z: 0, s: 1, ok: 1, n: 7, xp: 90 } }, 400, known);
   assert.strictEqual(st.base, 0); assert.deepStrictEqual(st.at, [0, 0]); assert.deepStrictEqual(st.open, [0, 3]);
   assert.deepStrictEqual(st.done, { '0.1': 7 });
   assert.ok(!st.used.includes('GONE1') && real.every((id) => st.used.includes(id)));
@@ -175,6 +175,18 @@ t('norm: no saved path gets the default for the rating; broken fields are repair
   assert.ok(st.last.ok && st.last.n === 7 && !st.anim);
   const gone = PA.norm({ base: 0, at: [0, 0], open: [0], cur: { z: 0, s: 0, ids: real.slice(0, 7).concat('GONE2'), res: [] } }, 400, known);
   assert.strictEqual(gone.cur, null, 'a set naming a dropped puzzle is discarded (the next Solve draws a new one)');
+});
+
+t('norm: a saved stop you may not play (hand-edited save) is not playable and opens nothing', () => {
+  const known = (id) => BY_ID.has(id);
+  const real = PUZZLES.slice(0, 8).map((p) => p.id);
+  const st = PA.norm({ base: 0, at: [7, 5], open: [0], cur: { z: 7, s: 5, ids: real, res: [] } }, 400, known);
+  assert.deepStrictEqual(st.at, [0, 0], 'pawn goes back to the base zone');
+  assert.strictEqual(st.cur, null, 'set for a locked, non-jump stop is dropped');
+  assert.deepStrictEqual(st.open, [0]);
+  const jump = PA.norm({ base: 0, at: [6, 0], open: [0], cur: { z: 6, s: 0, ids: real, res: [1], jump: true } }, 400, known);
+  assert.deepStrictEqual(jump.at, [6, 0], 'a jump stop stays playable');
+  assert.ok(jump.cur && jump.cur.jump, 'a jump set in progress survives');
 });
 
 // ---------- backups ----------

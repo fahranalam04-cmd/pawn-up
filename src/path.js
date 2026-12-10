@@ -71,11 +71,15 @@
     const kn = known || (() => true);
     out.used = Array.isArray(st.used) ? [...new Set(st.used.filter((id) => typeof id === 'string' && kn(id)))] : [];
     out.at = pair(st.at) ? [st.at[0], st.at[1]] : F.at;
+    // a stop you may not play (hand-edited or stale save) puts the pawn back at the start of your base zone
+    if (!isOpen(out, out.at[0], out.at[1]) && !canJump(out, out.at[0], out.at[1])) out.at = [out.base, 0];
     const c = st.cur;
     out.cur = null;
     if (isObj(c) && valid(c.z, c.s) && Array.isArray(c.ids) && c.ids.length === SET && c.ids.every((id) => typeof id === 'string' && kn(id)) && Array.isArray(c.res) && c.res.length < SET) {
       out.cur = { z: c.z, s: c.s, ids: c.ids.slice(), res: c.res.map((x) => (x === 1 || x === true ? 1 : 0)), miss: Number.isInteger(c.miss) ? c.miss : -1, xp: Math.max(0, +c.xp || 0), jump: !!c.jump };
       c.ids.forEach((id) => { if (!out.used.includes(id)) out.used.push(id); });
+      // the set must belong to a stop you may play: open, or a jump into a still-locked zone
+      if (!isOpen(out, c.z, c.s) && !(out.cur.jump && canJump(out, c.z, c.s))) out.cur = null;
     }
     out.last = isObj(st.last) && valid(st.last.z, st.last.s) ? { z: st.last.z, s: st.last.s, ok: !!st.last.ok, n: +st.last.n || 0, xp: +st.last.xp || 0, from: pair(st.last.from) ? st.last.from.slice() : [st.last.z, st.last.s], to: pair(st.last.to) ? st.last.to.slice() : [st.last.z, st.last.s], res: Array.isArray(st.last.res) ? st.last.res.slice(0, SET).map((x) => (x === 1 || x === true ? 1 : 0)) : [] } : null;
     out.anim = !!st.anim && !!out.last;

@@ -181,7 +181,10 @@
     for (const k in th) if (th[k].label === 'Needs practice') s.add(k);
     return s;
   }
-  const avoidSet = () => new Set(S.trail.slice(-60).concat(P ? [P.id] : []));
+  // also keep out the puzzles of the path set in progress and the path's recent ones, so a puzzle is never met in Rated
+  // and then again "first try" on the path (or the other way round)
+  const avoidSet = () => new Set(S.trail.slice(-60).concat(P ? [P.id] : [],
+    S.path && S.path.cur ? S.path.cur.ids : [], S.path && Array.isArray(S.path.used) ? S.path.used.slice(-200) : []));
   function pickRated() {
     const o = { pool: PUZZLES, rating: S.rating, seen: seenFn, avoid: avoidSet(), recent: recentServed(), weak: weakSet(), missRun: S.missRun, rng: Math.random };
     if (!TR) return pz.pick(o);
