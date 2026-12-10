@@ -87,6 +87,25 @@
 }
 #view-puzzles .ph-av[hidden] + .ph-bubble::before { display: none; }
 
+/* the Level row: all eight tiers, pick any (scrolls sideways when it doesn't fit) */
+#view-puzzles .ph-levels { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#view-puzzles .ph-levels-lab { flex: none; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+#view-puzzles .ph-level-row {
+  display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  -webkit-overflow-scrolling: touch; padding: 2px 1px;
+}
+#view-puzzles .ph-level-row::-webkit-scrollbar { display: none; }
+@media (min-width: 701px) { #view-puzzles .ph-level-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; } }
+#view-puzzles .ph-lvl {
+  flex: none; min-height: 44px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+  color: var(--fg); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.1;
+}
+#view-puzzles .ph-lvl:hover { background: var(--panel-2); }
+#view-puzzles .ph-lvl b { font-size: 13.5px; white-space: nowrap; }
+#view-puzzles .ph-lvl small { font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#view-puzzles .ph-lvl[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 2px 0 var(--accent-shadow); }
+#view-puzzles .ph-lvl[aria-pressed="true"] small { color: rgba(255, 255, 255, .88); }
+
 /* the map: its own scroll area */
 #view-puzzles .ph-map {
   position: relative; height: clamp(340px, 56vh, 620px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
@@ -103,10 +122,6 @@
 }
 #view-puzzles .pm-btn:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; box-shadow: 0 0 0 6px var(--accent); }
 #view-puzzles .pm-btn.is-locked { cursor: default; }
-#view-puzzles .ph-offer { padding: 12px 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; }
-#view-puzzles .ph-offer p { margin: 0 0 10px; font-size: 14px; }
-#view-puzzles .ph-offer-row { display: flex; gap: 8px; }
-#view-puzzles .ph-offer-row .btn { flex: 1; min-height: 44px; }
 #view-puzzles .ph-note { margin: 0; font-size: 14px; color: var(--muted); }
 #view-puzzles .ph-note:empty { display: none; }
 #view-puzzles .ph-go {

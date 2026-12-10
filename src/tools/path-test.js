@@ -117,6 +117,27 @@ t('jump ahead: a 500 player can try Grandmaster; clearing its first stop opens t
   assert.deepStrictEqual(st.at, [6, 1]);
   assert.strictEqual(PA.status(st, 6, 2), 'locked'); assert.strictEqual(PA.status(st, 5, 0), 'jump'); assert.strictEqual(PA.status(st, 0, 3), 'locked');
 });
+t('choose a level: a 400 player picks Master; it and every zone below open at once, no test, and survive a reload', () => {
+  const st = PA.fresh(400);
+  st.done['0.0'] = 7;
+  assert.ok(!PA.setLevel(st, 8) && !PA.setLevel(st, -1) && !PA.setLevel(st, 1.5), 'bad zones are refused');
+  assert.ok(PA.setLevel(st, 5));
+  assert.deepStrictEqual([st.base, st.at, st.open], [5, [5, 0], [0, 1, 2, 3, 4, 5]]);
+  assert.strictEqual(PA.status(st, 5, 0), 'current'); assert.strictEqual(PA.status(st, 5, 1), 'locked', 'the chosen zone goes stop by stop');
+  assert.strictEqual(PA.status(st, 3, 6), 'open', 'zones below: any stop'); assert.strictEqual(PA.status(st, 6, 0), 'jump', 'zones above stay closed');
+  assert.strictEqual(st.done['0.0'], 7, 'cleared stops are kept');
+  const c = PA.start(st, opts(11));
+  assert.ok(!c.jump && c.ids.every((id) => { const p = BY_ID.get(id); return p.rating >= 2100 && p.rating <= 2399; }), 'a Master set');
+  const st2 = PA.norm(JSON.parse(JSON.stringify(st)), 400, (id) => BY_ID.has(id));
+  assert.deepStrictEqual([st2.base, st2.at, st2.open], [5, [5, 0], [0, 1, 2, 3, 4, 5]], 'the choice survives a reload');
+  assert.ok(st2.cur && st2.cur.ids.join() === c.ids.join(), 'the set in progress survives too');
+  // back down to Club: the pawn goes to Club's first uncleared stop, the base stays at Master
+  st2.done['2.0'] = 6; st2.done['2.1'] = 8;
+  assert.ok(PA.setLevel(st2, 2));
+  assert.deepStrictEqual([st2.base, st2.at], [5, [2, 2]]);
+  // choosing the zone you are already in keeps your stop
+  st2.at = [2, 1]; assert.ok(PA.setLevel(st2, 2)); assert.deepStrictEqual(st2.at, [2, 1]);
+});
 
 // ---------- the whole path: no puzzle repeats ----------
 t('the whole path from Starter to the summit, failing every third stop once, never repeats a puzzle', () => {
@@ -232,6 +253,7 @@ class El {
   appendChild() {}
   focus() {}
   closest() { return null; }
+  querySelectorAll() { return []; }
   fire(t2, target) { (this.listeners[t2] || []).forEach((fn) => fn({ target: target || this, preventDefault() {} })); }
 }
 const tiersScript = R('tiers.js').replace('/*TIERS*/null', () => R('tiers.json').trim());
@@ -386,6 +408,30 @@ function boot(store) {
     await A.waitPlay();
     assert.ok(A.D().P.rating >= 2100 && A.D().P.rating <= 2399 && A.D().cur.unr, 'tier ladder still works');
     pass++; console.log('ok jump ahead to Grandmaster opens that zone only; Rated + Difficulty still work');
+
+    // the Level row on the map: Expert opens at once for the path, and Rated follows it, also after a reload
+    A.els.pzModes.fire('click', { dataset: { home: '1' }, closest() { return this; } });
+    assert.strictEqual(A.D().screen, 'home');
+    A.els.phLevels.fire('click', { closest: (sel) => (sel === 'button[data-z]' ? { dataset: { z: '4' } } : null) });
+    same(A.D().S.path.at, [4, 0]); assert.ok(A.D().S.path.open.includes(4) && A.D().S.path.open.includes(6), 'Expert is open, Grandmaster (from the jump) stays open');
+    assert.strictEqual(A.D().S.diff.tier, 'expert'); assert.strictEqual(A.els.hmRated.textContent, 'Expert');
+    A.PU.progress.flush();
+    A = boot(store);
+    same(A.D().S.path.at, [4, 0], 'the level survives a reload');
+    A.click('pathGo'); await A.waitPlay();
+    assert.ok(!A.D().S.path.cur.jump && A.D().P.rating >= 1800 && A.D().P.rating <= 2099, 'an Expert set, no test');
+    A.click('pathBack');
+    A.els.homeModes.fire('click', { dataset: { mode: 'rated' }, closest() { return this; } });
+    await A.waitPlay();
+    assert.ok(A.D().cur.mode === 'rated' && A.D().P.rating >= 1800 && A.D().P.rating <= 2099, 'Rated serves Expert');
+    // changing the level while a Rated puzzle is open: Rated starts a puzzle at the new level instead of resuming the old one
+    A.els.pzModes.fire('click', { dataset: { home: '1' }, closest() { return this; } });
+    A.els.phLevels.fire('click', { closest: (sel) => (sel === 'button[data-z]' ? { dataset: { z: '1' } } : null) });
+    A.els.homeModes.fire('click', { dataset: { mode: 'rated' }, closest() { return this; } });
+    await A.waitPlay();
+    assert.ok(A.D().P.rating >= 900 && A.D().P.rating <= 1199, 'Rated moved down to Improver');
+    assert.strictEqual(A.D().S.rating, r0, 'level puzzles stay unrated');
+    pass++; console.log('ok Level row: Expert opens at once for the path and Rated, survives a reload; switching levels restarts Rated');
 
   } catch (e) { console.error('FAIL page:', e.stack || e); process.exitCode = 1; }
   console.log(pass + ' path tests passed');

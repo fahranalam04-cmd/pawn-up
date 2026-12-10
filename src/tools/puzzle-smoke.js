@@ -25,6 +25,7 @@ class El {
   getAttribute(k) { return this.attrs[k]; }
   appendChild() {}
   closest() { return null; }
+  querySelectorAll() { return []; }
   fire(t, target) { (this.listeners[t] || []).forEach((fn) => fn({ target: target || this, preventDefault() {} })); }
 }
 const els = {};

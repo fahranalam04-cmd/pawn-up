@@ -109,6 +109,23 @@
     return true;
   }
 
+  /**
+   * Choose a level: zone z and every zone below it open at once, no clearing test, and every stop in them is playable
+   * (z becomes at least your base zone). The pawn goes to the zone's first stop you haven't cleared, or stays put if it is
+   * already in that zone. Cleared stops, used puzzles and the set in progress are kept. Returns false for a bad zone.
+   */
+  function setLevel(st, z) {
+    if (!Number.isInteger(z) || z < 0 || z >= ZONES.length) return false;
+    for (let i = 0; i <= z; i++) if (!st.open.includes(i)) st.open.push(i);
+    st.open.sort((a, b) => a - b);
+    st.base = Math.max(st.base, z);
+    if (st.at[0] === z) return true;
+    let s = 0;
+    while (s < ZONES[z].stops - 1 && isDone(st, z, s)) s++;
+    st.at = [z, s];
+    return true;
+  }
+
   // ---------- drawing a set ----------
   /**
    * Eight puzzles for stop (z, s) from its slice, never one used anywhere in the path before. Uses the variety picker
@@ -201,5 +218,5 @@
   /** Short label for a stop, e.g. "Stop 23 · Club". */
   const label = (z, s) => 'Stop ' + num(z, s) + ' · ' + ZONES[z].name;
 
-  return { SET, NEED, ZONES, STOPS, TOTAL, FIRST, num, key, valid, after, slices, slice, startZone, fresh, norm, isDone, isOpen, canJump, status, select, draw, start, current, index, markMiss, cleared, result, label };
+  return { SET, NEED, ZONES, STOPS, TOTAL, FIRST, num, key, valid, after, slices, slice, startZone, fresh, norm, isDone, isOpen, canJump, status, select, setLevel, draw, start, current, index, markMiss, cleared, result, label };
 });
