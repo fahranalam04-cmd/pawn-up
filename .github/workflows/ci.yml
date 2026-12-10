@@ -95,7 +95,7 @@ jobs:
         run: |
           docker build -f services/Dockerfile --target api -t pawn-up-api:ci .
           docker build -f services/Dockerfile --target web -t pawn-up-web:ci .
-          docker image ls pawn-up-api:ci pawn-up-web:ci
+          docker image ls --filter "reference=pawn-up-*"
       - name: web image serves the page (read-only rootfs, non-root)
         run: |
           docker run -d --name web --read-only --tmpfs /tmp --cap-drop ALL -p 8081:8080 pawn-up-web:ci
