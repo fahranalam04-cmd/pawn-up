@@ -457,7 +457,12 @@
     $('dueBadge').textContent = due;
     $('dueBadge2').hidden = !due;
     $('dueBadge2').textContent = due;
-    $('hmRated').textContent = String(S.rating);
+    renderHmRated();
+  }
+  // the home screen's Rated button: your rating, or the level Rated is set to
+  function renderHmRated() {
+    const t = TR && S.diff.kind === 'tier' ? TR.byId(S.diff.tier) : null;
+    $('hmRated').textContent = t ? t.name : String(S.rating);
   }
 
   // ---------- moves ----------
@@ -954,7 +959,6 @@
   function playPath() {
     if (!PATH) return;
     if (rush.on) endRush('switch');
-    offer(null);
     const c0 = PATH.current(S.path);
     if (c0 && P && cur.mode === 'path' && !cur.replay && !recorded && P.id === c0.ids[c0.res.length]) {
       mode = 'path'; pathEnd = null; showHome(false); renderMode(); syncButtons(); return;
@@ -1010,7 +1014,7 @@
   let mapCtl = null;
   function stopLabel(z, s, stt) {
     const st = S.path, best = st.done[PATH.key(z, s)];
-    const word = { current: 'current stop', done: 'cleared', open: 'open', jump: 'locked, you can jump ahead', locked: 'locked' }[stt];
+    const word = { current: 'current stop', done: 'cleared', open: 'open', jump: 'locked, tap to choose this level', locked: st.open.includes(z) ? 'locked' : 'locked, tap to choose this level' }[stt];
     return 'Stop ' + PATH.num(z, s) + ', ' + ZN(z) + ' zone, ' + word + (best !== undefined ? (stt === 'current' ? ', cleared' : '') + ', best ' + best + ' of ' + PATH.SET : '');
   }
   function renderHomeStats() {
@@ -1035,32 +1039,53 @@
     $('phBar').setAttribute('aria-valuetext', n + ' of ' + PATH.SET + ' puzzles done, ' + first + ' first try');
     $('pathGoSub').textContent = n ? 'Continue: puzzle ' + (n + 1) + ' of ' + PATH.SET : jump ? 'Jump ahead: clear it to open ' + ZN(z) : done ? 'Stop ' + PATH.num(z, s) + ' again, a fresh set' : 'Stop ' + PATH.num(z, s) + ': ' + PATH.SET + ' puzzles, ' + PATH.NEED + ' first try to clear';
     if (mapCtl) mapCtl.update({ at: st.at, status: (zz, ss) => PATH.status(st, zz, ss), locked: (zz) => !st.open.includes(zz), label: stopLabel });
+    renderLevels();
+    renderHmRated();
     renderCoach(false);
+  }
+  // the Level row: all eight tiers, any of them open at once (the path and Rated both follow it)
+  function renderLevels() {
+    const row = $('phLevels');
+    if (!row.firstChild) {
+      row.innerHTML = PATH.ZONES.map((zn, z) => '<button type="button" class="ph-lvl" data-z="' + z + '" aria-pressed="false" title="' +
+        esc(zn.name + ' (' + TR.rangeText(zn.tier) + '): ' + zn.tier.blurb) + '"><b>' + esc(zn.name) + '</b><small>' + esc(TR.rangeText(zn.tier)) + '</small></button>').join('');
+    }
+    const z = S.path.at[0];
+    let on = null;
+    row.querySelectorAll('.ph-lvl').forEach((b) => { const yes = +b.dataset.z === z; b.setAttribute('aria-pressed', String(yes)); if (yes) on = b; });
+    // keep the chosen level in view inside the row (sideways only, never moving the page)
+    if (on && row.scrollWidth > row.clientWidth) {
+      const l = on.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft, r = l + on.offsetWidth;
+      if (l < row.scrollLeft || r > row.scrollLeft + row.clientWidth) row.scrollLeft = Math.max(0, l - (row.clientWidth - on.offsetWidth) / 2);
+    }
+  }
+  // Rated has moved to a new level: entering Rated from home starts a puzzle there instead of resuming the old one
+  let levelPending = false;
+  function chooseLevel(z) {
+    if (!PATH || !PATH.setLevel(S.path, z)) return;
+    const t = PATH.ZONES[z].tier;
+    if (!(S.diff.kind === 'tier' && S.diff.tier === t.id)) { S.diff.kind = 'tier'; S.diff.tier = t.id; S.diff.miss = 0; levelPending = true; }
+    save();
+    renderHome();
+    revealMap(false);
+    // phones get one short line (the map gives up room for it); wider screens also say what the level is like
+    let phone = false;
+    try { phone = matchMedia('(max-width: 700px)').matches; } catch (e) {}
+    note(t.name + ' (' + TR.rangeText(t) + ') is open. ' + (phone ? '' : t.blurb + ' ') + 'Press Solve Puzzles.');
   }
   const note = (t) => { $('pathNote').textContent = t || ''; };
   function tapStop(z, s) {
     const st = S.path, stt = PATH.status(st, z, s);
     note('');
     if (stt === 'current') { playPath(); return; }
-    if (stt === 'jump') { offer(z); return; }
-    offer(null);
+    // a stop in a zone you haven't opened: that zone is a level you can simply choose
+    if (!st.open.includes(z)) { chooseLevel(z); return; }
     if (stt === 'open' || stt === 'done') {
       PATH.select(st, z, s); save(); renderHome();
       note('Stop ' + PATH.num(z, s) + ' selected. Press Solve Puzzles to start.');
       return;
     }
-    note('Stop ' + PATH.num(z, s) + ' is locked. ' + (st.open.includes(z) ? 'Clear Stop ' + PATH.num(z, s - 1) + ' first.' : 'Clear the zone below, or jump ahead from Stop ' + PATH.num(z, 0) + '.'));
-  }
-  // Jump ahead: an inline offer under the map (no modal); clearing that one stop opens the whole zone
-  let offerZ = null;
-  function offer(z) {
-    offerZ = z;
-    $('pathOffer').hidden = z === null;
-    if (z === null) return;
-    const t = PATH.ZONES[z].tier;
-    $('pathOfferText').textContent = 'Jump ahead to ' + t.name + ' (' + TR.rangeText(t) + ')? Clear Stop ' + PATH.num(z, 0) + ' with ' + PATH.NEED + ' of ' + PATH.SET +
-      ' solved first try and the whole zone opens. ' + t.blurb;
-    try { $('pathJumpYes').focus({ preventScroll: true }); } catch (e) {}
+    note('Stop ' + PATH.num(z, s) + ' is locked. Clear Stop ' + PATH.num(z, s - 1) + ' first.');
   }
   // the coaches from the Play tab (play.js loads later, so read them when drawing) with a rotating short tip
   const TIPS = [
@@ -1084,7 +1109,10 @@
   // a mode from the home screen: back to the puzzle you left in that mode, or where that mode would start
   function enterMode(m) {
     if (!MODES.includes(m)) return;
-    offer(null); note('');
+    note('');
+    const fresh = m === 'rated' && levelPending;
+    if (m === 'rated') levelPending = false;
+    if (fresh) { setMode(m); return; }
     if (m === mode && m !== 'rush' && P && cur.mode !== 'path') { showHome(false); renderMode(); syncButtons(); if (booted) ensureBoardVisible(); return; }
     if (m === mode && m !== 'rush' && !P) { showHome(false); renderMode(); resume(); return; }
     setMode(m);
@@ -1183,13 +1211,7 @@
   $('pathGo').addEventListener('click', playPath);
   $('pathBack').addEventListener('click', goHome);
   $('homeModes').addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) enterMode(b.dataset.mode); });
-  $('pathJumpYes').addEventListener('click', () => {
-    const z = offerZ;
-    if (z === null || !PATH) return;
-    offer(null);
-    if (PATH.select(S.path, z, 0)) { save(); playPath(); }
-  });
-  $('pathJumpNo').addEventListener('click', () => { offer(null); note(''); });
+  $('phLevels').addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button[data-z]'); if (b) chooseLevel(+b.dataset.z); });
   // the coaches' faces come from play.js, which runs after this script
   window.addEventListener('DOMContentLoaded', () => { if (screen === 'home' && PATH) renderCoach(false); });
   $('themeChips').addEventListener('click', (e) => {

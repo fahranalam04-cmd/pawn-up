@@ -101,7 +101,9 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
   #view-puzzles .dm-lab { font-size: 11px; }
 
   /* the path map fits between the stats and the Solve button on a phone screen */
-  #view-puzzles .ph-map { height: clamp(220px, calc(100svh - 345px), 560px); }
+  #view-puzzles .ph-map { height: clamp(220px, calc(100svh - 400px), 560px); }
+  /* a note under the map (up to 3 lines) takes its room from the map, not from the Solve button */
+  #view-puzzles .path-home:has(#pathNote:not(:empty)) .ph-map { height: clamp(160px, calc(100svh - 460px), 560px); }
   #view-puzzles .pz-pathbar, #view-puzzles .pz-modes { width: 100%; }
 
   /* tap targets */
@@ -119,8 +121,8 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
    so the Solve button stays on screen above the tab bar */
 @media (max-width: 700px) and (max-height: 700px) {
   #view-puzzles .ph-coach { display: none; }
-  #view-puzzles .ph-map { height: clamp(200px, calc(100svh - 285px), 560px); }
-}
+  #view-puzzles .ph-map { height: clamp(200px, calc(100svh - 340px), 560px); }
+  #view-puzzles .path-home:has(#pathNote:not(:empty)) .ph-map { height: clamp(150px, calc(100svh - 400px), 560px); }}
 /* the smallest phones (320-360px): the Map button keeps just its icon so the stop name fits, and the turn title shrinks */
 @media (max-width: 360px) {
   #view-puzzles .pb-back { font-size: 0; gap: 0; min-width: 42px; justify-content: center; }
