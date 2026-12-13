@@ -65,13 +65,18 @@ const CASES = [
 // a few real puzzle positions (white and black to move, from the Lichess puzzle set the page already ships)
 function puzzleCases() {
   const P = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'puzzles.json'), 'utf8'));
+  // Up to v2 the file was a bare array of rows; from v3 it is { v, t: theme names, p: rows }. A row is [id, fen, ...].
+  // The format change once left this list silently empty, so a wrong shape or a short list now stops the run.
+  const rows = Array.isArray(P) ? P : P.p;
+  if (!Array.isArray(rows)) throw new Error('puzzles.json: no puzzle rows found (format changed?)');
   const out = []; let w = 0, b = 0;
-  for (let i = 1000; i < P.length && out.length < 6; i += 997) {
-    const fen = P[i][1], turn = fen.split(' ')[1];
+  for (let i = 1000; i < rows.length && out.length < 6; i += 997) {
+    const fen = rows[i][1], turn = fen.split(' ')[1];
     if (turn === 'w' ? w >= 3 : b >= 3) continue;
     turn === 'w' ? w++ : b++;
-    out.push(['puzzle ' + P[i][0] + ' (' + (turn === 'w' ? 'white' : 'black') + ')', null, fen, 0, ['1100', '1500']]);
+    out.push(['puzzle ' + rows[i][0] + ' (' + (turn === 'w' ? 'white' : 'black') + ')', null, fen, 0, ['1100', '1500']]);
   }
+  if (out.length < 6) throw new Error('puzzles.json: expected 6 puzzle positions (3 per side), found ' + out.length);
   return out;
 }
 const ALL = CASES.concat(puzzleCases());
@@ -210,6 +215,16 @@ async function main() {
     }
     console.log(label + ': ' + (n - bad) + '/' + n + ' positions pass; top-1 agrees in ' + topMatch + '/' + n + (ties ? ' (+' + ties + ' within a 0.3-pt tie)' : '') + '; worst |diff| top-5 ' + worstTop5.toFixed(2) + ' pts, over all legal moves ' + worstAll.toFixed(2) + ' pts (mean ' + (sumAll / cnt).toFixed(3) + ')');
     if (bad) process.exitCode = 1;
+  }
+  // The comparison walks the reference file, so a position added to ALL after the last --gen is never checked.
+  // Name every such position so a gap cannot pass unnoticed.
+  const have = new Set(ref.cases.map((r) => r.name + '|' + r.model));
+  const unchecked = [];
+  ALL.forEach((c, i) => c[4].forEach((model) => { if (!have.has(cases[i].name + '|' + model)) unchecked.push(model + ' ' + cases[i].name); }));
+  if (unchecked.length) {
+    console.log('\nNOT CHECKED: ' + unchecked.length + ' position/model pairs have no lc0 reference in maia-ref.json yet:');
+    unchecked.forEach((u) => console.log('  ' + u));
+    console.log('Regenerate the reference with --gen (needs lc0 and the Maia weights in data/; see the top of this file).');
   }
 }
 module.exports = { ALL, expand, core };
