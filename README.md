@@ -4,6 +4,8 @@ A browser chess trainer with rated puzzles from beginner to 2700+, bots that pla
 
 **Live demo:** [fahranalam04-cmd.github.io/pawn-up](https://fahranalam04-cmd.github.io/pawn-up/) &nbsp;·&nbsp; [![ci](https://github.com/fahranalam04-cmd/pawn-up/actions/workflows/ci.yml/badge.svg)](https://github.com/fahranalam04-cmd/pawn-up/actions/workflows/ci.yml)
 
+**How this was built.** Pawn Up was built by its owner directing AI coding agents (Anthropic's Claude, through Claude Code; the commits say so); the code was not typed by hand. What stands behind it is outside checking, not trust in the author: every puzzle rated 1500 or higher was re-checked by native Stockfish before it shipped, each tier's description comes from a census of the full 6.16M-puzzle Lichess database, and CI builds the container images, deploys them to a kind cluster and smoke-tests the running service.
+
 ## Highlights
 
 ![The puzzle path on a phone](docs/screenshots/path-mobile.png)

@@ -2,3 +2,6 @@ node_modules/
 *.log
 data/
 .claude/
+# Build outputs written to the repo root (node src/build-standalone.js, node src/tools/make-neo.js --preview)
+Pawn Up Chess.html
+neo-preview.html
