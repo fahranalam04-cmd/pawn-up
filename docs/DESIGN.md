@@ -1,6 +1,6 @@
 # Pawn Up revamp: design (2026-12-04)
 
-> **Status (2026-12-13):** this is the plan as written on Dec 4, kept for the record. What shipped went further in two places: the puzzle set became 22,475 puzzles in eight tiers up to Super-GM (2700+), not about 15k rated 300–2000, and the Maia bots (1100–1900), listed below as a possible follow-up, shipped. The README describes what exists now.
+> **Status (2026-12-13):** this is the plan as written on Dec 4, kept for the record. What shipped went further. Notably, the puzzle set became 22,475 puzzles in eight tiers up to Super-GM (2700+), not about 15k rated 300–2000; the Maia bots (1100–1900), listed below as a possible follow-up, shipped; and features this plan does not cover were added, among them the 78-stop puzzle path and the Go puzzle and analysis service. M1 merged on Dec 4. The README describes what exists now.
 
 Inputs: `docs/research/{puzzles,progression,learning,tech}.md`. Context: `docs/AGENT_BRIEF.md`.
 
