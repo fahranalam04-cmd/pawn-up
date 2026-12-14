@@ -16,9 +16,11 @@ class Engine {
     this.send('uci'); this.send('setoption name Hash value 64'); this.send('setoption name MultiPV value 3');
   }
   send(s) { this.p.stdin.write(s + '\n'); }
-  analyse(fen, depth) {
+  // position i of a game, sent with the moves that led to it (as the page does), so repetitions count
+  analyse(fens, moves, i, depth) {
+    const fen = fens[i];
     const g = new Chess(fen);
-    const t = Coach.terminalEval(g);
+    const t = Coach.terminalAt(fens, moves, i);
     if (t) return Promise.resolve({ e: t, lines: [], pv: [], terminal: true });
     const white = g.turn() === 'w';
     return new Promise((res) => {
@@ -37,7 +39,7 @@ class Engine {
           res({ e: ls[0].e, lines: ls, pv: ls[0].pv });
         }
       };
-      this.send('position fen ' + fen);
+      this.send(Coach.positionCmd(fens, moves, i));
       this.send('go depth ' + depth);
     });
   }
@@ -65,7 +67,7 @@ const GAMES = [
     const fens = [g.fen()], us = [];
     for (const s of sans) { const m = g.move(s); if (!m) throw new Error(name + ': bad move ' + s); us.push(m.from + m.to + (m.promotion || '')); fens.push(g.fen()); }
     const an = [];
-    for (const f of fens) an.push(await eng.analyse(f, depth));
+    for (let i = 0; i < fens.length; i++) an.push(await eng.analyse(fens, us, i, depth));
     let prev = null;
     const wps = an.map((a) => Coach.wpW(a.e)), accs = [];
     for (let i = 0; i < us.length; i++) {

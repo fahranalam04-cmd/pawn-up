@@ -167,7 +167,7 @@ curl -s -X POST localhost:8080/v1/analyze -d '{"fen":"6k1/5ppp/8/8/8/8/8/R5K1 w 
 `.github/workflows/ci.yml` runs, on every push to `main`/`feat/**`/`fix/**` and on pull requests:
 
 - **node**: `src/tools/puzzle-test.js`, `src/tools/tiers-test.js`, `src/tools/path-test.js`,
-  `src/tools/progress-test.js`, `src/tools/learn-verify.js --quick` (all
+  `src/tools/progress-test.js`, `src/tools/coach-headless-test.js`, `src/tools/learn-verify.js --quick` (all
   headless, no engine, no browser), and `node src/build.js` producing a page over 1 MB. The browser smoke tests
   (`puzzle-smoke`, `play-smoke`, `learn-smoke`) and engine-backed tools are not run in CI.
 - **go**: `gofmt`, `go vet`, `staticcheck`, and `go test -race` over every package, **including the integration

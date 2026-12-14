@@ -39,10 +39,38 @@
     return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
   }
   const cpScore = (ev) => (ev.mate !== undefined ? (ev.mate > 0 ? 10000 - ev.mate * 10 : -10000 - ev.mate * 10) : ev.cp);
+  // The game's own end in g: checkmate, or a draw (stalemate, insufficient material, threefold repetition, the
+  // fifty-move rule). Threefold needs g's history: a fresh new Chess(fen) never sees it (use terminalAt).
   function terminalEval(g) {
     if (g.in_checkmate()) return { mate: 0, winner: other(g.turn()) };
-    if (g.in_stalemate() || g.insufficient_material() || g.in_threefold_repetition()) return { cp: 0 };
+    if (g.in_draw()) return { cp: 0 };   // chess.js in_draw = stalemate, material, threefold or halfmove clock >= 100
     return null;
+  }
+  // ---------- a position with its history ----------
+  // Position i of a game (fens[0] the start, moves[k] the UCI move from fens[k] to fens[k + 1]) is only known with
+  // the moves since the last capture or pawn move (its halfmove clock): no earlier position can come back, so that
+  // is all a repetition needs. -> k, the first ply of that stretch
+  function histStart(fens, i) {
+    const hm = +((fens[i] || '').split(' ')[4]) || 0;
+    return Math.max(0, i - hm);
+  }
+  // The UCI "position" command for position i, with the moves that lead to it, so Stockfish sees repetitions:
+  //   'position fen <fens[k]> moves <moves[k]> ... <moves[i-1]>'   (just 'position fen <fens[i]>' with no moves)
+  // Also used as the cache key for the position: the same FEN reached another way can be a repetition.
+  function positionCmd(fens, moves, i) {
+    const k = histStart(fens, i);
+    return 'position fen ' + fens[k] + (i > k ? ' moves ' + moves.slice(k, i).join(' ') : '');
+  }
+  // terminalEval for position i with its real history (threefold repetition included); null when the game goes on
+  function terminalAt(fens, moves, i) {
+    const k = histStart(fens, i);
+    let g;
+    try {
+      g = new Chess(fens[k]);
+      for (let j = k; j < i; j++) if (!g.move(mv(moves[j]))) { g = null; break; }
+    } catch (e) { g = null; }
+    if (!g || g.fen() !== fens[i]) g = new Chess(fens[i]);   // a record that doesn't replay: the position alone
+    return terminalEval(g);
   }
 
   // ---------- board geometry ----------
@@ -553,6 +581,11 @@
     let wpPlayed = wpFor(pe.e, mover);
     // a terminal position after the move (mate or stalemate) is exact
     if (B && B.terminal) { wpPlayed = wpFor(B.e, mover); pe.e = B.e; pe.same = true; }
+    // checkmating is always the best move, whichever mate the engine listed first (its mate scores count a
+    // mate already on the board as 0, which reads as "no mate" below)
+    const gm = new Chess(fen), pm = gm.move(mv(u));
+    const deliversMate = !!pm && gm.in_checkmate();
+    if (deliversMate) { pe.e = { mate: 0, winner: mover }; wpPlayed = 1; pe.same = true; }
     // searched on its own, the played move can score above the engine's first choice: then it counts as the
     // best, but only that: the two searches disagree, so no Great or Brilliant on top
     const pBeatsA = !!(pe.fromP && pe.same && wpPlayed > wpBest + 0.001);
@@ -566,7 +599,7 @@
     const mateAvoided = !theirMateP || theirMateA;
     const slowerMate = myMateA && myMateP && myMateP > myMateA;
     const fasterLoss = theirMateA && theirMateP && theirMateP < theirMateA;
-    const isBest = u === best || legal === 1 || (pe.same && wpBest - wpPlayed <= 0.001 && mateKept && mateAvoided && !slowerMate && !fasterLoss);
+    const isBest = u === best || legal === 1 || deliversMate || (pe.same && wpBest - wpPlayed <= 0.001 && mateKept && mateAvoided && !slowerMate && !fasterLoss);
     let loss = isBest ? 0 : Math.max(0, wpBest - wpPlayed);
     // being mated either way: losing faster costs at least an inaccuracy (a mistake when it throws away
     // two moves or more of defence), even though the win chances are both 0
@@ -884,6 +917,6 @@
     VAL, NAME, SIDE, other, mv, uciOf, esc, wpW, wpFor, mateFor, evText, cpScore, terminalEval, parseB, attacksFrom, attackersOf,
     seeOn, hangers, mateMoves, motifs, lineOutcome, goodPoints, standing, numbered, sanOf, whoFor, matText, listPieces,
     classify, sacrifice, gameAccuracy, explain, threatsAgainst, hintFor, PHRASE, joinPts, flipTurn,
-    needsPlayedScore, qGain, qStats
+    needsPlayedScore, qGain, qStats, positionCmd, terminalAt
   };
 });

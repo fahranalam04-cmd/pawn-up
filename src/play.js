@@ -459,44 +459,95 @@
   }
 
   // ---------- engine ----------
-  const Engine = (() => {
-    let worker = null, booting = null, cur = null, kind = '';
+  // ENGINE-BEGIN
+  // The Stockfish job queue. No DOM or page state (it only needs setTimeout), so src/tools/headless-test.js can
+  // slice this block out of play.js and drive it in Node with a fake worker.
+  //   makers: [{ make: () => Worker, ms: boot timeout, kind: 'fast' | 'slow' }], tried in order until one says uciok
+  //   analyse(fen, { depth, multipv, movetime, searchmoves, tag, pos }) -> Promise<{ best, lines } | null>
+  //   pos: the UCI position command with the game's moves (Coach.positionCmd); fen stays the position searched
+  // A worker that dies after booting (an Emscripten abort, out of memory on a phone) never sends its bestmove, so it
+  // is caught twice over: a worker error, and a watchdog on every search (its time budget plus a grace period, then
+  // "stop" and a short wait). Either way the search running and every search queued get null, the worker is thrown
+  // away and the next search boots a new one; a WASM build that crashes twice is skipped for asm.js after that.
+  function makeEngine(makers, opt) {
+    opt = opt || {};
+    const GRACE = opt.grace || 5000, SLOW_GRACE = opt.slowGrace || 15000, STOP_GRACE = opt.stopGrace || 3000;
+    // how long a "stop" may take to bring the bestmove (the old asm.js build may only see it between iterations)
+    const stopGrace = () => (kind === 'slow' ? SLOW_GRACE : STOP_GRACE);
+    const NO_TIME = opt.noTime || 30000;   // budget of a search with no movetime
+    const MAX_CRASHES = 4, FAST_STRIKES = 2;
+    let worker = null, booting = null, cur = null, kind = '', dog = 0, crashes = 0, fastCrashes = 0;
     const queue = [];
     const listeners = [];
     const PAUSABLE = ['coach', 'review'];
     const afterBots = () => { let k = 0; while (k < queue.length && queue[k].opt.tag === 'bot') k++; return k; };
     const setStatus = (s) => listeners.forEach((f) => f(s, kind));
-    function blobWorker(src) { return new Worker(URL.createObjectURL(new Blob([src], { type: 'application/javascript' }))); }
-    function makeWasm() {
-      const js = $('sfJs'), bin = $('sfWasm');
-      if (!js || !bin || typeof WebAssembly !== 'object') throw new Error('no wasm');
-      return blobWorker('self.SFWASM=Uint8Array.from(atob("' + bin.textContent.trim() + '"),function(c){return c.charCodeAt(0)});\n' + js.textContent);
-    }
-    function makeAsm() { return blobWorker("importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');"); }
-    function attempt(make, ms) {
+    const POS = /^position fen [^\n]+$/;
+    function attempt(m) {
       return new Promise((res, rej) => {
         let w;
-        try { w = make(); } catch (e) { rej(e); return; }
-        const t = setTimeout(() => { w.terminate(); rej(new Error('timeout')); }, ms);
-        w.onerror = (e) => { clearTimeout(t); w.terminate(); rej(e); };
+        try { w = m.make(); } catch (e) { rej(e); return; }
+        const t = setTimeout(() => { try { w.terminate(); } catch (e) {} rej(new Error('timeout')); }, m.ms);
+        w.onerror = (e) => { clearTimeout(t); try { w.terminate(); } catch (x) {} rej(e); };
         w.onmessage = (e) => { if (e.data === 'uciok') { clearTimeout(t); res(w); } };
-        w.postMessage('uci');
+        try { w.postMessage('uci'); } catch (e) { clearTimeout(t); rej(e); }
       });
     }
     function boot() {
       if (!booting) {
         setStatus('loading');
-        booting = attempt(makeWasm, 9000).then((w) => { kind = 'fast'; return w; })
-          .catch(() => attempt(makeAsm, 25000).then((w) => { kind = 'slow'; return w; }))
-          .then((w) => {
-            worker = w; w.onerror = null; w.onmessage = (e) => onLine(String(e.data));
-            w.postMessage('setoption name Hash value 32');
-            setStatus('ready');
-            return w;
-          })
-          .catch((e) => { setStatus('failed'); throw e; });
+        let list = fastCrashes >= FAST_STRIKES ? makers.filter((m) => m.kind !== 'fast') : makers;
+        if (!list.length) list = makers;
+        let p = Promise.reject(new Error('no engine'));
+        list.forEach((m) => { p = p.catch(() => attempt(m).then((w) => { kind = m.kind; return w; })); });
+        booting = p.then((w) => {
+          worker = w;
+          // kept for the worker's whole life: a crash mid-game must not leave the queue waiting forever
+          w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); crash(w); };
+          w.onmessageerror = () => crash(w);
+          w.onmessage = (e) => { if (worker === w) onLine(String(e.data)); };
+          w.postMessage('setoption name Hash value 32');
+          setStatus('ready');
+          return w;
+        }).catch((e) => { setStatus('failed'); throw e; });
       }
       return booting;
+    }
+    // the worker died (or stopped answering): every search waiting on it gets null, and the next one reboots
+    function crash(w) {
+      if (!w || w !== worker) return;
+      const j = cur;
+      clearTimeout(dog); dog = 0;
+      worker = null; cur = null; booting = null;
+      try { w.terminate(); } catch (e) {}
+      crashes++;
+      if (kind === 'fast') fastCrashes++;
+      if (crashes >= MAX_CRASHES) {
+        // it keeps dying (four times without one search finishing): stop rebooting (the page says to reload)
+        booting = Promise.reject(new Error('the engine keeps crashing'));
+        booting.catch(() => {});
+        setStatus('failed');
+      } else setStatus('crashed');
+      if (j) j.resolve(null);
+      queue.splice(0).forEach((q) => q.resolve(null));
+    }
+    // watchdog for the search j: after ms, ask for "stop"; no bestmove even then means the worker is dead
+    function arm(j, ms) {
+      clearTimeout(dog);
+      const w = worker;
+      dog = setTimeout(() => {
+        if (cur !== j || worker !== w) return;
+        try { w.postMessage('stop'); } catch (e) { crash(w); return; }
+        dog = setTimeout(() => { if (cur === j) crash(w); }, stopGrace());
+      }, ms);
+    }
+    // send "stop" to the running search; its bestmove must now come quickly
+    function stopCur() {
+      const w = worker;
+      try { w.postMessage('stop'); } catch (e) { crash(w); return; }
+      clearTimeout(dog);
+      const j = cur;
+      dog = setTimeout(() => { if (cur === j) crash(w); }, stopGrace());
     }
     function onLine(line) {
       if (!cur) return;
@@ -509,6 +560,8 @@
         l[sc[1]] = +sc[2];
         cur.lines[k - 1] = l;
       } else if (line.startsWith('bestmove')) {
+        clearTimeout(dog); dog = 0;
+        crashes = 0;   // only crashes in a row count toward giving up
         const j = cur; cur = null;
         if (j.requeue && !j.cancelled) { j.requeue = false; j.lines = []; queue.splice(afterBots(), 0, j); pump(); return; }
         const white = j.fen.split(' ')[1] === 'w';
@@ -525,12 +578,15 @@
     async function pump() {
       if (cur || !queue.length) return;
       try { await boot(); } catch (e) { queue.splice(0).forEach((j) => j.resolve(null)); return; }
-      if (cur || !queue.length) return;
+      if (cur || !queue.length || !worker) return;
       cur = queue.shift();
-      const o = cur.opt;
-      worker.postMessage('setoption name MultiPV value ' + (o.multipv || 1));
-      worker.postMessage('position fen ' + cur.fen);
-      worker.postMessage('go depth ' + (o.depth || 12) + (o.movetime ? ' movetime ' + o.movetime : '') + (o.searchmoves ? ' searchmoves ' + o.searchmoves : ''));
+      const o = cur.opt, w = worker;
+      arm(cur, (o.movetime || NO_TIME) + (kind === 'slow' ? SLOW_GRACE : GRACE));
+      try {
+        w.postMessage('setoption name MultiPV value ' + (o.multipv || 1));
+        w.postMessage(typeof o.pos === 'string' && POS.test(o.pos) ? o.pos : 'position fen ' + cur.fen);
+        w.postMessage('go depth ' + (o.depth || 12) + (o.movetime ? ' movetime ' + o.movetime : '') + (o.searchmoves ? ' searchmoves ' + o.searchmoves : ''));
+      } catch (e) { crash(w); }
     }
     return {
       analyse(fen, opt) {
@@ -540,20 +596,29 @@
             // the bot never waits behind the coach: its search goes first, and a coach or review search that is
             // running is stopped and run again straight after it (the hash table keeps most of its work)
             queue.splice(afterBots(), 0, job);
-            if (cur && worker && !cur.cancelled && !cur.requeue && PAUSABLE.includes(cur.opt.tag || 'coach')) { cur.requeue = true; worker.postMessage('stop'); }
+            if (cur && worker && !cur.cancelled && !cur.requeue && PAUSABLE.includes(cur.opt.tag || 'coach')) { cur.requeue = true; stopCur(); }
           } else queue.push(job);
           pump();
         });
       },
       cancel(tag) {
         for (let i = queue.length - 1; i >= 0; i--) if (queue[i].opt.tag === tag) queue.splice(i, 1)[0].resolve(null);
-        if (cur && cur.opt.tag === tag && !cur.cancelled) { cur.cancelled = true; worker.postMessage('stop'); }
+        if (cur && worker && cur.opt.tag === tag && !cur.cancelled) { cur.cancelled = true; stopCur(); }
       },
       boot() { return boot().catch(() => null); },
       onStatus(f) { listeners.push(f); },
       get kind() { return kind; }
     };
-  })();
+  }
+  // ENGINE-END
+  function blobWorker(src) { return new Worker(URL.createObjectURL(new Blob([src], { type: 'application/javascript' }))); }
+  function makeWasm() {
+    const js = $('sfJs'), bin = $('sfWasm');
+    if (!js || !bin || typeof WebAssembly !== 'object') throw new Error('no wasm');
+    return blobWorker('self.SFWASM=Uint8Array.from(atob("' + bin.textContent.trim() + '"),function(c){return c.charCodeAt(0)});\n' + js.textContent);
+  }
+  function makeAsm() { return blobWorker("importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');"); }
+  const Engine = makeEngine([{ make: makeWasm, ms: 9000, kind: 'fast' }, { make: makeAsm, ms: 25000, kind: 'slow' }]);
 
   // ---------- the coach (coach.js: move ratings and explanations, tested against Stockfish in Node) ----------
   const Coach = window.PUCoachFactory(Chess);
@@ -574,25 +639,33 @@
     if (cache.size > 400) cache.delete(cache.keys().next().value);
     return p;
   }
-  function analysis(fen, tag) {
-    if (cache.has(fen)) return cache.get(fen);
-    const t = terminalEval(new Chess(fen));
+  // h (optional) = { fens, moves, i }: the game the position came from, fens[i] === fen. With it Stockfish is sent the
+  // moves that led here (Coach.positionCmd) and a threefold repetition counts as the game's end, like overState;
+  // the cache key is that position command, since the same FEN reached another way can be a repetition.
+  const histOf = (fen, h) => (h && h.fens && h.moves && h.fens[h.i] === fen ? h : null);
+  const posKey = (fen, h) => (h ? Coach.positionCmd(h.fens, h.moves, h.i) : 'position fen ' + fen);
+  function analysis(fen, tag, h) {
+    h = histOf(fen, h);
+    const key = posKey(fen, h);
+    if (cache.has(key)) return cache.get(key);
+    const t = h ? Coach.terminalAt(h.fens, h.moves, h.i) : terminalEval(new Chess(fen));
     const p = t ? Promise.resolve({ e: t, pv: [], lines: [], terminal: true })
-      : Engine.analyse(fen, { depth: DEPTH, multipv: 3, movetime: CAP_MS, tag: tag || 'coach' }).then((r) => {
-        if (!r || !r.lines.length) { if (cache.get(fen) === p) cache.delete(fen); return null; }
+      : Engine.analyse(fen, { depth: DEPTH, multipv: 3, movetime: CAP_MS, tag: tag || 'coach', pos: key }).then((r) => {
+        if (!r || !r.lines.length) { if (cache.get(key) === p) cache.delete(key); return null; }
         const lines = r.lines.map(toLine);
         return { e: lines[0].e, pv: lines[0].pv, lines };
       });
-    return remember(fen, p);
+    return remember(key, p);
   }
   // The played move's own score, searched from the position before it with only that move allowed, at the same
   // depth as A: so "how much worse than the best move" compares two scores from one kind of search. Not needed
-  // (null) when A's top lines already include the move. -> { u, e, pv, d } or null
-  function scoreMove(fen, u, A, tag) {
+  // (null) when A's top lines already include the move. h: as for analysis(). -> { u, e, pv, d } or null
+  function scoreMove(fen, u, A, tag, h) {
     if (!A || A.terminal || (A.lines && A.lines.some((l) => l.u === u))) return Promise.resolve(null);
-    const key = 'move ' + fen + ' ' + u;
+    h = histOf(fen, h);
+    const pos = posKey(fen, h), key = 'move ' + pos + ' ' + u;
     if (cache.has(key)) return cache.get(key);
-    const p = Engine.analyse(fen, { depth: DEPTH, multipv: 1, movetime: CAP_MS, searchmoves: u, tag: tag || 'coach' }).then((r) => {
+    const p = Engine.analyse(fen, { depth: DEPTH, multipv: 1, movetime: CAP_MS, searchmoves: u, tag: tag || 'coach', pos }).then((r) => {
       if (!r || !r.lines.length) { if (cache.get(key) === p) cache.delete(key); return null; }
       return toLine(r.lines[0]);
     });
@@ -652,6 +725,8 @@
   // src/tools/bot-sanity.js can slice this block out of play.js and run it in Node against real Stockfish.
   //   analyse(fen, { depth, multipv, movetime, searchmoves, tag }) -> Promise<{ best, lines: [{ depth, pv, cp|mate }] } | null>
   //   (scores from White's point of view, null = cancelled), exactly like Engine.analyse.
+  //   pick's o.pos (optional): the UCI position command with the game's moves (Coach.positionCmd), passed on to every
+  //   analyse call so the engine sees repetitions; an analyse without it (the Node tools) just searches the FEN.
   //   maiaPolicy(fens, ucis, rating) -> Promise<Float32Array|null>: Maia's raw logits for those moves (null = not available),
   //   fens being the game so far (oldest first, the position to move last). Optional: without it every bot uses Stockfish.
   function makeBotBrain(Chess, Coach, analyse, bookEntry, maiaPolicy) {
@@ -690,6 +765,7 @@
     }
     // A bot nearly always promotes to a queen: queen x3, an under-promotion x0.15 (without this a bot under-promoted
     // in about a quarter of its promotions, because the shallow search sees queen and rook as nearly equal)
+    const withPos = (opt, o) => (o && o.pos ? Object.assign(opt, { pos: o.pos }) : opt);
     const promoW = (u) => (u.length > 4 ? (u[4] === 'q' ? 3 : 0.15) : 1);
     const nonPawn = (g, c) => g.board().flat().reduce((s, p) => s + (p && p.color === c && p.type !== 'p' && p.type !== 'k' ? VAL[p.type] : 0), 0);
     // what a beginner's eye is drawn to: captures, checks, developing a piece, castling, the center pawns, an
@@ -775,7 +851,9 @@
       if (!(o && o.noFeel)) {
         try {
           // (capped: while Stockfish is still starting the bot does not wait for its opinion)
-          const res = await Promise.race([analyse(fen, { depth: 8, multipv: 2, movetime: 200, tag: 'bot' }), new Promise((r) => setTimeout(() => r(null), 1500))]);
+          let timer = 0;
+          const res = await Promise.race([analyse(fen, withPos({ depth: 8, multipv: 2, movetime: 200, tag: 'bot' }, o)), new Promise((r) => { timer = setTimeout(() => r(null), 1500); })]);
+          clearTimeout(timer);
           if (res && res.lines.length) {
             const sgn = g.turn() === 'w' ? 1 : -1, ev = res.lines.map((l) => sgn * Coach.cpScore(l));
             info.top = ev[0]; info.second = ev.length > 1 ? ev[1] : null;
@@ -788,6 +866,7 @@
     // fens: the game so far (oldest first, the current position last), which Maia reads as history; o.maia === false switches Maia off
     async function pick(g, r, ply, fens, o) {
       const P = params(r);
+      const at = (opt) => withPos(opt, o);
       const legal = g.moves({ verbose: true });
       const info = { legal: legal.length, book: false, top: null, second: null, kind: null };
       if (legal.length === 1) return { u: uciOf(legal[0]), info };
@@ -806,7 +885,7 @@
       if (!P.human) {
         // 1200+: the engine model (unchanged from v23)
         if (Math.random() < P.rand) return { u: uciOf(pickWeighted(legal, (m) => (m.captured ? 2.5 + VAL[m.captured] * 0.5 : 1) * (m.san.includes('+') ? 1.8 : 1))), info };
-        const res = await analyse(g.fen(), { depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' });
+        const res = await analyse(g.fen(), at({ depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' }));
         if (!res) return null;
         if (!res.lines.length) return { u: uciOf(legal[Math.floor(Math.random() * legal.length)]), info };
         const sgn = g.turn() === 'w' ? 1 : -1;
@@ -820,7 +899,7 @@
       // moves a beginner looks at (captures, checks, development...), all scored by the same shallow search.
       const x = context(g);
       const fen = x.fen, sgn = x.me === 'w' ? 1 : -1;
-      const res = await analyse(fen, { depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' });
+      const res = await analyse(fen, at({ depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' }));
       if (!res) return null;
       if (!res.lines.length) return { u: uciOf(legal[Math.floor(Math.random() * legal.length)]), info };
       const score = new Map();
@@ -829,7 +908,7 @@
       const pri = new Map(legal.map((m) => [uciOf(m), prior(m, x)]));
       const extra = legal.filter((m) => !score.has(uciOf(m)) && pri.get(uciOf(m)) >= 1.5).sort((a, b) => pri.get(uciOf(b)) - pri.get(uciOf(a))).slice(0, 8);
       if (extra.length) {
-        const r2 = await analyse(fen, { depth: P.depth, multipv: extra.length, movetime: P.ms, searchmoves: extra.map(uciOf).join(' '), tag: 'bot' });
+        const r2 = await analyse(fen, at({ depth: P.depth, multipv: extra.length, movetime: P.ms, searchmoves: extra.map(uciOf).join(' '), tag: 'bot' }));
         if (!r2) return null;
         r2.lines.forEach((l) => { if (!score.has(l.pv[0])) score.set(l.pv[0], sgn * Coach.cpScore(l)); });
       }
@@ -1584,7 +1663,9 @@
   // finished analyses by FEN, so the training wheels can use the engine's verdict without waiting for it
   const done = new Map();
   const peek = (fen) => done.get(fen) || null;
-  const warm = (fen) => analysis(fen).then((a) => { if (a) { done.set(fen, a); if (done.size > 60) done.delete(done.keys().next().value); } return a; });
+  // the current game's position i (default: now) with its history, for analysis() and scoreMove()
+  const hAt = (i) => (G ? { fens: G.fens, moves: G.moves, i: i === undefined ? G.moves.length : i } : null);
+  const warm = (fen, h) => analysis(fen, undefined, h).then((a) => { if (a) { done.set(fen, a); if (done.size > 60) done.delete(done.keys().next().value); } return a; });
   const pBoard = new Board($('pBoard'), {
     movable: () => {
       if (mode === 'game' && G && !G.over && !G.busy && !G.warn && G.g.turn() === G.you) return G.you;
@@ -1602,7 +1683,7 @@
   Engine.onStatus((s, kind) => {
     const chip = $('engineChip');
     chip.className = 'engine-chip' + (s === 'ready' ? ' ok' : s === 'failed' ? ' bad' : '');
-    chip.lastElementChild.textContent = s === 'loading' ? 'Starting Stockfish…' : s === 'ready' ? (kind === 'slow' ? 'Stockfish 10 ready (slow mode)' : 'Stockfish 19 ready') : 'The engine couldn’t start. Reload the page to try again.';
+    chip.lastElementChild.textContent = s === 'loading' ? 'Starting Stockfish…' : s === 'crashed' ? 'Stockfish stopped. It restarts with the next search.' : s === 'ready' ? (kind === 'slow' ? 'Stockfish 10 ready (slow mode)' : 'Stockfish 19 ready') : 'The engine couldn’t start. Reload the page to try again.';
   });
 
   // the one-line summary beside "Customise", so the folded settings are still visible
@@ -1689,7 +1770,7 @@
     if (!G) return;
     if (!unassisted()) G.assisted = true;
     const mine = !G.over && !G.warn && G.g.turn() === G.you;
-    if (k === 'evalbar' && cfg.evalbar) { const fen = G.g.fen(), id = G.id; warm(fen).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
+    if (k === 'evalbar' && cfg.evalbar) { const fen = G.g.fen(), id = G.id; warm(fen, hAt()).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
     if (k === 'threats' && mine) { if (cfg.threats) drawThreats(); else { pBoard.arrows = []; pBoard.render(); } }
     if (k === 'coach' && cfg.coach && mine) showBest(true);
     if (k === 'hints' && !cfg.hints) { pBoard.hints = []; pBoard.render(); }
@@ -2019,7 +2100,7 @@
     if (!G) return;
     const o = overState(G.g);
     if (o) { endGame(o); return; }
-    if (cfg.evalbar) { const fen = G.g.fen(), id = G.id; warm(fen).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
+    if (cfg.evalbar) { const fen = G.g.fen(), id = G.id; warm(fen, hAt()).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
     if (G.g.turn() === G.you) yourTurn(); else botTurn();
   }
   function yourTurn() {
@@ -2046,7 +2127,7 @@
   function myTurnAssists() {
     if (!G || G.over || G.g.turn() !== G.you) return;
     if (cfg.coach) showBest(true);
-    else { warm(G.g.fen()); if (cfg.threats) drawThreats(); } // warm up, so hints, the rating of your move and the training wheels are quick
+    else { warm(G.g.fen(), hAt()); if (cfg.threats) drawThreats(); } // warm up, so hints, the rating of your move and the training wheels are quick
   }
   // threat arrows (an assist): what your opponent could take, or mate with, if you ignored it
   function drawThreats() {
@@ -2067,15 +2148,16 @@
     // The turn always goes on: whatever fails below (the pick, the think-time features, the move itself) the bot
     // still plays something, so "thinking" can never get stuck.
     let res = null, failed = false;
-    try { res = await Brain.pick(G.g, bot.r, G.moves.length, G.fens, { maia: cfg.maia !== false }); } catch (e) { failed = true; res = null; }
+    const pos = Coach.positionCmd(G.fens, G.moves, G.moves.length);   // the game's moves, so the engine sees repetitions
+    try { res = await Brain.pick(G.g, bot.r, G.moves.length, G.fens, { maia: cfg.maia !== false, pos }); } catch (e) { failed = true; res = null; }
     if (stale()) return;
     if (!res) {
       // an exception in the pick, or the engine could not run: the engine's quick top move, else any legal move
-      res = await fallbackPick(fen);
+      res = await fallbackPick(fen, pos);
       if (stale()) return;
       if (!failed && !G.engineMsg) {
         G.engineMsg = true;
-        setCoach(null, 'The engine stopped', '<p class="why">The engine isn’t running, so ' + esc(bot.name) + ' is playing quick moves instead. Reload the page to restart the engine.</p>');
+        setCoach(null, 'The engine stopped', '<p class="why">The engine stopped, so ' + esc(bot.name) + ' played a quick move instead. It restarts on its own; if this keeps happening, reload the page.</p>');
       }
     }
     const u = res.u, info = res.info;
@@ -2115,15 +2197,19 @@
     nextTurn();
   }
   // the bot's move when its normal pick failed: the engine's best move at a quick depth if it answers, else a random legal move
-  async function fallbackPick(fen) {
+  // pos: the game's position command (Coach.positionCmd), optional
+  async function fallbackPick(fen, pos) {
     const g = new Chess(fen), legal = g.moves({ verbose: true });
     const info = { legal: legal.length, book: false, top: null, second: null, kind: null };
     if (!legal.length) return { u: '', info };
+    // (the 2.5 s cap is cleared once the race is decided: left running it would cancel the next turn's search)
+    let timer = 0;
     try {
-      const r = await Promise.race([Engine.analyse(fen, { depth: 6, multipv: 1, movetime: 600, tag: 'bot' }), sleep(2500).then(() => { Engine.cancel('bot'); return null; })]);
+      const cap = new Promise((res) => { timer = setTimeout(() => { timer = 0; Engine.cancel('bot'); res(null); }, 2500); });
+      const r = await Promise.race([Engine.analyse(fen, { depth: 6, multipv: 1, movetime: 600, tag: 'bot', pos }), cap]);
       const b = r && r.best;
       if (b && legal.some((m) => uciOf(m) === b)) return { u: b, info };
-    } catch (e) {}
+    } catch (e) {} finally { clearTimeout(timer); }
     return { u: uciOf(legal[Math.floor(Math.random() * legal.length)]), info };
   }
   function record(m) {
@@ -2261,11 +2347,11 @@
   async function rateMove(i) {
     if (G.cls[i]) return G.cls[i];
     const g0 = G, fen0 = G.fens[i], u0 = G.moves[i];
-    const [A, B] = await Promise.all([analysis(G.fens[i]), analysis(G.fens[i + 1])]);
+    const [A, B] = await Promise.all([analysis(G.fens[i], undefined, hAt(i)), analysis(G.fens[i + 1], undefined, hAt(i + 1))]);
     if (!A || !B) return null;
     // the played move scored in the same kind of search as the best move (when A's top lines don't include it)
     if (G !== g0 || G.fens[i] !== fen0 || G.moves[i] !== u0) return null;   // new game or take-back meanwhile
-    const P = needsPM(fen0, u0, A, B, inBookAt(g0.fens, i)) ? await scoreMove(fen0, u0, A) : null;
+    const P = needsPM(fen0, u0, A, B, inBookAt(g0.fens, i)) ? await scoreMove(fen0, u0, A, undefined, hAt(i)) : null;
     if (G !== g0 || G.fens[i] !== fen0 || G.moves[i] !== u0) return null;   // new game or take-back meanwhile
     const prev = i > 0 ? G.cls[i - 1] || null : null;
     const c = Coach.classify({ fen: G.fens[i], u: G.moves[i], A, B, P, prev, inBook: inBookAt(G.fens, i) });
@@ -2285,7 +2371,7 @@
     if (stale()) return;
     const c = await rateMove(i);
     if (stale()) return;
-    if (!c) { setCoach(null, 'Coach unavailable', '<p class="why">The engine isn’t running, so moves can’t be rated. Reload the page to try again.</p>'); return; }
+    if (!c) { setCoach(null, 'Coach unavailable', '<p class="why">The engine stopped before it could rate this move. It restarts on its own, so your next move should be rated; if not, reload the page.</p>'); return; }
     G.live[i] = c.cls;
     const inBook = c.cls === 'book';
     const x = Coach.explain({ fen: G.fens[i], u: G.moves[i], A: c.A, B: c.B, cls: c.cls, isYou: true, prev: G.cls[i - 1] || null, bookName: inBook ? openingName(G.fens.slice(0, i + 2)) : null });
@@ -2337,9 +2423,11 @@
     if (!G || G.over || G.warn || G.g.turn() !== G.you) return;   // not while the training-wheels warning is on the board
     const fen = G.g.fen(), id = G.id, gen = G.takebacks;
     if (!auto) setCoach(null, 'Thinking…', '', UI.bulb);
-    const A = await analysis(fen);
+    const A = await analysis(fen, undefined, hAt());
     // the position (or the game) may have moved on while the engine worked
-    if (!A || !G || G.id !== id || G.over || G.warn || G.takebacks !== gen || G.g.fen() !== fen || G.g.turn() !== G.you || !A.pv.length) return;
+    const current = G && G.id === id && !G.over && !G.warn && G.takebacks === gen && G.g.fen() === fen && G.g.turn() === G.you;
+    if (!A && !auto && current) { setCoach(null, 'Engine unavailable', '<p class="why">The engine stopped before it found the best move. It restarts on its own: ask again in a moment.</p>', UI.bulb); return; }
+    if (!A || !current || !A.pv.length) return;
     const best = A.pv[0];
     if (!auto && G.hintStep === 0) { G.hintStep = 1; G.hints++; }
     pBoard.hints = [best.slice(0, 2)];
@@ -2509,7 +2597,7 @@
   $('flipBtn').addEventListener('click', () => {
     pBoard.flip = !pBoard.flip;
     if (G && G.warn) pBoard.set(pBoard.g, pBoard.last);
-    if (G) { renderGame(); if (cfg.evalbar) analysis(G.g.fen()).then((a) => a && setEvalBar(a.e)); }
+    if (G) { renderGame(); if (cfg.evalbar) analysis(G.g.fen(), undefined, hAt()).then((a) => a && setEvalBar(a.e)); }
   });
   $('resignBtn').addEventListener('click', () => { if (G && !G.over) $('resignConfirm').hidden = false; });
   $('resignNo').addEventListener('click', () => { $('resignConfirm').hidden = true; });
@@ -2554,6 +2642,12 @@
     // v3: full-depth searches plus the played moves' own scores (rec.pm); older saved analyses are redone
     const saved = rec.an && rec.anV === 3 && rec.an.length === fens.length && rec.pm ? rec.an : null;
     R = { rec, fens, sans, an: saved, pm: saved ? rec.pm : null, ply: 0, retry: null };
+    // reviews saved before the analysis saw the game's moves: a game that ended by repetition (or the fifty-move rule)
+    // was scored on Stockfish's raw eval. Only the last position can be the game's end: score it as the draw it was.
+    if (R.an) {
+      const last = fens.length - 1, t = Coach.terminalAt(fens, rec.moves, last);
+      if (t && !R.an[last].terminal) { R.an = R.an.slice(); R.an[last] = { e: t, pv: [], lines: [], terminal: true }; }
+    }
     if (R.an && !(R.pm && R.pm.length === rec.moves.length && pmNeeded(R.an, fens, rec.moves).every((need, i) => !need || (R.pm[i] && (R.pm[i].d || 0) >= 10)))) R.pm = null;
     pBoard.flip = rec.you === 'b';
     pBoard.arrows = []; pBoard.badge = null; pBoard.hints = []; pBoard.premove = null; pBoard.clearAnno();
@@ -2567,7 +2661,12 @@
       const an = R.an ? R.an.slice() : [];
       for (let i = an.length; i < fens.length; i++) {
         $('rvProgressText').textContent = i === 0 ? 'Starting Stockfish 19…' : 'Analyzing move ' + i + ' of ' + (fens.length - 1) + '…';
-        const a = await analysis(fens[i], 'review');
+        // (with the game's moves, so a repetition that ended the game is scored as the draw it was; one retry if the
+        // engine crashed: it restarts on its own)
+        const h = { fens, moves: rec.moves, i };
+        let a = await analysis(fens[i], 'review', h);
+        if (token !== reviewToken) return;
+        if (!a) a = await analysis(fens[i], 'review', h);
         if (token !== reviewToken) return;
         if (!a) { $('rvProgressText').textContent = 'The engine couldn’t finish. Reload the page and try again.'; return; }
         an.push(slim(a));
@@ -2578,7 +2677,7 @@
       for (let i = 0; i < rec.moves.length; i++) {
         const need = needs[i];
         if (need) $('rvProgressText').textContent = 'Checking move ' + (i + 1) + ' of ' + rec.moves.length + '…';
-        const p = need ? await scoreMove(fens[i], rec.moves[i], an[i], 'review') : null;
+        const p = need ? await scoreMove(fens[i], rec.moves[i], an[i], 'review', { fens, moves: rec.moves, i }) : null;
         if (token !== reviewToken) return;
         if (need && !p) { $('rvProgressText').textContent = 'The engine couldn’t finish. Reload the page and try again.'; return; }
         pm.push(p ? { u: p.u, e: p.e, d: p.d } : null);
@@ -2786,10 +2885,16 @@
     moveSound(m, g, false);
     const A = R.an[r.i];
     setRvCoach(null, 'Checking ' + m.san + '…', '', UI.chart);
-    const B = await analysis(g.fen(), 'review');
-    const P = B ? await scoreMove(fen, uciOf(m), A, 'review') : null;
+    // the game up to here plus the tried move, so a repetition counts
+    const hf = R.fens.slice(0, r.i + 1), hm = R.rec.moves.slice(0, r.i);
+    const B = await analysis(g.fen(), 'review', { fens: hf.concat([g.fen()]), moves: hm.concat([uciOf(m)]), i: r.i + 1 });
+    const P = B ? await scoreMove(fen, uciOf(m), A, 'review', { fens: hf, moves: hm, i: r.i }) : null;
     if (!R || R.retry !== r) return;
-    if (!B) { r.done = false; return; }
+    if (!B) {
+      r.done = false;
+      setRvCoach(null, 'Engine unavailable', '<p class="why">The engine stopped before it could check ' + esc(m.san) + '. It restarts on its own: try the move again.</p><div class="fb-btns"><button class="btn sm" type="button" data-act="retry">Try again</button><button class="btn sm" type="button" data-act="back">Back to the game</button></div>');
+      return;
+    }
     const inBook = R.fens.slice(1, r.i + 1).every((f) => bookEntry(f)) && !!bookEntry(g.fen());
     const c = Coach.classify({ fen, u: uciOf(m), A, B, P, prev: R.cls[r.i - 1] || null, inBook });
     pBoard.badge = { sq: m.to, cls: c.cls }; pBoard.render();

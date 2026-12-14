@@ -39,6 +39,8 @@ jobs:
         run: node src/tools/path-test.js
       - name: progress tests
         run: node src/tools/progress-test.js
+      - name: coach and engine-queue tests (no Stockfish)
+        run: node src/tools/coach-headless-test.js
       - name: Learn lessons (chess.js checks, no engine)
         run: node src/tools/learn-verify.js --quick
       - name: build the page
