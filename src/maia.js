@@ -9,7 +9,7 @@
 //   the page glue    a Worker (built from a blob, like Stockfish) that holds the weights and answers policy requests,
 //                    and window.PU.Maia, which the bot brain in play.js calls.
 //
-// Weights are packed at build time by src/tools/make-maia.js (BN folded in, int8 per output channel) into
+// Weights are packed at build time by src/tools/make-maia.js (BN folded in, 11 bits with one scale per output channel) into
 // src/maia-weights.json and inlined by src/build.js as <script type="text/plain" id="maiaW">.  Nothing is fetched.
 
 function makeMaiaCore() {

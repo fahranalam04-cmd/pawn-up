@@ -10,8 +10,10 @@
 //
 // The reference is `go nodes 1` with --verbose-move-stats and PolicyTemperature 1, i.e. the plain softmax over the
 // legal moves of the network's policy output, the same thing the page samples from.
-// Pass criteria (exit code 1 otherwise): the top move agrees in every case, and every legal move's probability is within
-// 1.0 percentage point of lc0's (printed with 2 decimals).
+// Pass criteria (exit code 1 otherwise): in every case the top move matches lc0's, or lc0 rates the two moves within
+// 0.3 points of each other (a near-tie that rounding the weights to 11 bits can flip); every legal move's probability
+// is within 1.0 percentage point of lc0's (printed with 2 decimals); and every case has a current lc0 reference
+// (none missing, none stale).
 const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const { Chess } = require('../vendor/chess.min.js');
 const { makeMaiaCore } = require('../maia.js');
@@ -62,19 +64,20 @@ const CASES = [
   ['pawn endgame', null, '8/8/4k3/3p4/3P4/4K3/8/8 w - - 0 40', 0, ['1100', '1500', '1900']],
   ['KQ vs K', null, '8/8/8/3k4/8/8/2Q5/4K3 w - - 0 1', 0, ['1100']]
 ];
-// a few real puzzle positions (white and black to move, from the Lichess puzzle set the page already ships)
-function puzzleCases() {
-  const P = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'puzzles.json'), 'utf8'));
-  const out = []; let w = 0, b = 0;
-  for (let i = 1000; i < P.length && out.length < 6; i += 997) {
-    const fen = P[i][1], turn = fen.split(' ')[1];
-    if (turn === 'w' ? w >= 3 : b >= 3) continue;
-    turn === 'w' ? w++ : b++;
-    out.push(['puzzle ' + P[i][0] + ' (' + (turn === 'w' ? 'white' : 'black') + ')', null, fen, 0, ['1100', '1500']]);
-  }
-  return out;
-}
-const ALL = CASES.concat(puzzleCases());
+// Six real puzzle positions, three per side, from the Lichess puzzle set the page ships. They are written out here
+// rather than read from src/puzzles.json: that file is regenerated whenever the pool changes, and picking rows by
+// position would swap these cases out from under their stored lc0 reference. (They were rows 1000, 1997, ... of the
+// v3 pool on 2026-12-13.) Each FEN is the puzzle's starting position, before the opponent's setup move.
+const PUZZLES = [
+  ['Czhf3', '2rr2k1/4bppp/2q1p3/3nB2P/p2PN1Q1/1pP5/1P3PP1/2R1R1K1 b - - 1 24'],
+  ['dfrzK', 'r1bqk2r/1pp2pp1/3p3p/p1bBp3/4P3/P2PBQ1P/1PP2PP1/R3K2R b KQkq - 0 11'],
+  ['o9USP', 'r1b2rk1/1pp2ppp/4q3/4p3/pn4P1/2NPPN1P/1PPQ4/1K1R1B1R w - - 0 15'],
+  ['rxCE4', '5k2/5ppp/B2p4/8/1P3P2/P5P1/7r/2n1RK2 w - - 0 38'],
+  ['bKcMc', 'r1b1k2r/p2p1p2/1ppb2pp/8/3qnP2/1BN3Q1/PPP3PP/R1BR3K w kq - 0 17'],
+  ['PpFpu', 'rn1qkbnr/pp1bp2p/2p2pN1/3p3Q/3P4/2N1P3/PPP2PPP/R1B1KB1R b KQkq - 0 7']
+];
+const ALL = CASES.concat(PUZZLES.map(([id, fen]) =>
+  ['puzzle ' + id + ' (' + (fen.split(' ')[1] === 'w' ? 'white' : 'black') + ')', null, fen, 0, ['1100', '1500']]));
 
 // expand a case into { start, moves (uci), fens (oldest first) }
 function expand(c) {
@@ -98,10 +101,12 @@ function lc0Run(model, cases) {
     const w = path.join(ROOT, 'data', 'maia', 'maia-' + model + '.pb.gz');
     if (!fs.existsSync(exe) || !fs.existsSync(w)) return reject(new Error('need ' + exe + ' and ' + w));
     const p = spawn(exe, ['--weights=' + w, '--backend=blas', '--threads=1', '--minibatch-size=1', '--policy-softmax-temp=1', '--verbose-move-stats'], { cwd: path.dirname(exe) });
-    let buf = '', cur = null, i = 0; const res = [];
+    let buf = '', cur = null, i = 0, timer = null; const res = [];
     const next = () => {
+      clearTimeout(timer);
       if (i >= cases.length) { p.stdin.write('quit\n'); return; }
       const c = cases[i]; cur = { probs: {}, fen: c.fens[c.fens.length - 1] };
+      timer = setTimeout(() => { p.kill(); reject(new Error('lc0 (maia-' + model + ') gave no bestmove for "' + c.name + '" within 60 s')); }, 60000);
       p.stdin.write('ucinewgame\nposition ' + (c.start === 'startpos' ? 'startpos' : 'fen ' + c.start) + (c.moves.length ? ' moves ' + c.moves.join(' ') : '') + '\ngo nodes 1\n');
     };
     p.stdout.on('data', (d) => {
@@ -118,7 +123,11 @@ function lc0Run(model, cases) {
       }
     });
     p.on('error', reject);
-    p.on('close', () => resolve(res));
+    p.on('close', () => {
+      clearTimeout(timer);
+      if (res.length < cases.length) reject(new Error('lc0 (maia-' + model + ') exited after ' + res.length + ' of ' + cases.length + ' positions'));
+      else resolve(res);
+    });
     p.stdin.write('uci\nisready\n');
     next();
   });
@@ -190,6 +199,12 @@ async function main() {
     const models = {}; let bad = 0, n = 0, worstTop5 = 0, worstAll = 0, sumAll = 0, cnt = 0, topMatch = 0, ties = 0;
     for (const r of ref.cases) {
       const c = byName.get(r.name);
+      // a reference entry whose case was removed, renamed or edited since the last --gen is stale: report it and fail
+      if (!c || c.start !== r.start || c.moves.join(' ') !== (r.moves || []).join(' ')) {
+        n++; bad++;
+        console.log('STALE ' + r.model + ' ' + r.name + ': ' + (c ? 'the case changed since the reference was made' : 'no such case any more') + '; rerun --gen');
+        continue;
+      }
       const m = models[r.model] || (models[r.model] = loadModel(r.model, isFloat));
       const ucis = c.legal;
       const lg = core.policy(m, c.fens, ucis), pr = core.softmax(lg, 1).map((x) => x * 100);
@@ -210,6 +225,17 @@ async function main() {
     }
     console.log(label + ': ' + (n - bad) + '/' + n + ' positions pass; top-1 agrees in ' + topMatch + '/' + n + (ties ? ' (+' + ties + ' within a 0.3-pt tie)' : '') + '; worst |diff| top-5 ' + worstTop5.toFixed(2) + ' pts, over all legal moves ' + worstAll.toFixed(2) + ' pts (mean ' + (sumAll / cnt).toFixed(3) + ')');
     if (bad) process.exitCode = 1;
+  }
+  // The comparison walks the reference file, so a position added to ALL after the last --gen is never checked.
+  // Name every such position so a gap cannot pass unnoticed.
+  const have = new Set(ref.cases.map((r) => r.name + '|' + r.model));
+  const unchecked = [];
+  ALL.forEach((c, i) => c[4].forEach((model) => { if (!have.has(cases[i].name + '|' + model)) unchecked.push(model + ' ' + cases[i].name); }));
+  if (unchecked.length) {
+    console.log('\nNOT CHECKED: ' + unchecked.length + ' position/model pairs have no lc0 reference in maia-ref.json yet:');
+    unchecked.forEach((u) => console.log('  ' + u));
+    console.log('Regenerate the reference with --gen (needs lc0 and the Maia weights in data/; see the top of this file).');
+    process.exitCode = 1;
   }
 }
 module.exports = { ALL, expand, core };
