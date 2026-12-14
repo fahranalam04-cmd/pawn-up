@@ -53,7 +53,7 @@ Branch `fix/classifier`, merged into main on 2026-12-04 ("Merge M1: classifier f
 - **`rateMove` (live coach)** passes P. It also returns early if a new game or take-back happened while it waited.
 - **`retryMove` passes P.**
 - **Game Review** computes `rec.pm` (P for each move that needs it) and stores it with `anV = 3`. Older saved analyses (`anV 2`) are redone once.
-- **Not changed:** `play.game.js` also calls classify, but `build.js` doesn't use it. (`play.old.js` did too; it has since been deleted.)
+- **Not changed:** two unbuilt copies, `play.game.js` and `play.old.js`, also called classify; both have since been deleted.
 
 ### Tools (`src/tools/`)
 

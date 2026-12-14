@@ -10,4 +10,3 @@ node_modules
 services/.bin
 services/**/*.jsonl
 src/tools
-src/puzzles.orig.json
