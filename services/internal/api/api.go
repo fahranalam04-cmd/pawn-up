@@ -29,8 +29,12 @@ type Engine interface {
 // PoolEngine adapts *uci.Pool to Engine.
 type PoolEngine struct{ *uci.Pool }
 
-// Stats reports engines in use, alive and configured.
-func (p PoolEngine) Stats() (int, int, int) { return p.InUse(), p.Alive(), p.Size() }
+// Stats reports engines in use, alive and configured. It first retires idle engines whose process died,
+// so /readyz and the pool gauges never count a dead engine as alive.
+func (p PoolEngine) Stats() (int, int, int) {
+	p.Sweep()
+	return p.InUse(), p.Alive(), p.Size()
+}
 
 // Config limits analysis.
 type Config struct {
@@ -117,6 +121,16 @@ func (w *statusWriter) WriteHeader(c int) { w.code = c; w.ResponseWriter.WriteHe
 
 // instrument records metrics and a JSON access log. The route label is the matched pattern (r.Pattern, set by
 // the mux on the same *Request), never the raw path, so label cardinality stays bounded.
+// methodLabel keeps the metric's method label to a fixed set. Go's server accepts any token as a method, so
+// labelling by the raw string would let any client add time series without limit.
+func methodLabel(m string) string {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return m
+	}
+	return "other"
+}
+
 func (s *Server) instrument(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -128,7 +142,7 @@ func (s *Server) instrument(next http.Handler) http.Handler {
 			route = "unmatched"
 		}
 		el := time.Since(start)
-		s.m.requests.WithLabelValues(route, r.Method, strconv.Itoa(sw.code)).Inc()
+		s.m.requests.WithLabelValues(route, methodLabel(r.Method), strconv.Itoa(sw.code)).Inc()
 		s.m.latency.WithLabelValues(route).Observe(el.Seconds())
 		if route != "GET /healthz" && route != "GET /readyz" && route != "GET /metrics" {
 			s.log.Info("request", "method", r.Method, "path", r.URL.Path, "route", route, "status", sw.code, "durMs", el.Milliseconds())

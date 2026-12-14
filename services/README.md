@@ -154,7 +154,8 @@ All responses are JSON. Scores are from the side to move's point of view.
 | GET | `/metrics` | Prometheus: `pawnup_http_requests_total{route,method,code}`, `pawnup_http_request_duration_seconds{route}`, `pawnup_engine_pool_{in_use,alive,size}`, `pawnup_analyze_in_flight`, `pawnup_analyze_rejected_total`, `pawnup_analyze_total{outcome}`, Go/process collectors |
 
 `theme` is a Lichess theme name (`fork`, `mateIn2`, `backRankMate`, ...). Route labels are the matched patterns,
-so metric cardinality does not grow with ids.
+so metric cardinality does not grow with ids, and the method label is one of the seven standard methods or
+`other`, so it does not grow with made-up methods either.
 
 ```sh
 curl -s localhost:8080/v1/puzzles/random?tier=club
