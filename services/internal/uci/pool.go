@@ -15,8 +15,8 @@ type Factory func(ctx context.Context) (Searcher, error)
 var ErrPoolClosed = errors.New("uci: pool closed")
 
 // Pool holds a fixed number of engines. Acquire blocks (respecting ctx) until one is free, so the pool
-// size is the hard bound on concurrent searches. A dead engine handed back to Release is closed and
-// replaced in the background with exponential backoff.
+// size is the hard bound on concurrent searches. A dead engine, whether handed back to Release, found
+// dead by Acquire or by Sweep while idle, is closed and replaced in the background with exponential backoff.
 type Pool struct {
 	factory Factory
 	size    int
@@ -70,22 +70,42 @@ func (p *Pool) Acquire(ctx context.Context) (Searcher, error) {
 		return nil, ErrPoolClosed
 	default:
 	}
-	select {
-	case s := <-p.idle:
-		p.inUse.Add(1)
-		return s, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-p.done:
-		return nil, ErrPoolClosed
+	for {
+		select {
+		case s := <-p.idle:
+			if !s.Alive() { // died while idle: replace it instead of handing out an engine that can only fail
+				p.retire(s)
+				continue
+			}
+			p.inUse.Add(1)
+			return s, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-p.done:
+			return nil, ErrPoolClosed
+		}
 	}
 }
 
-// Release returns an engine. Dead engines are closed and replaced asynchronously. After Close the engine is
-// closed instead of being returned or replaced, so no process outlives the pool.
-func (p *Pool) Release(s Searcher) {
-	p.inUse.Add(-1)
-	alive := s.Alive()
+// Sweep retires idle engines whose process has died, so they are neither handed out nor counted by Alive.
+// Each engine idle at the call is looked at once; engines in use are left alone.
+func (p *Pool) Sweep() {
+	for n := len(p.idle); n > 0; n-- {
+		select {
+		case s := <-p.idle:
+			if s.Alive() {
+				p.putBack(s)
+			} else {
+				p.retire(s)
+			}
+		default:
+			return
+		}
+	}
+}
+
+// putBack returns a live engine to the idle set, or closes it if the pool has been closed meanwhile.
+func (p *Pool) putBack(s Searcher) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -93,9 +113,17 @@ func (p *Pool) Release(s Searcher) {
 		p.alive.Add(-1)
 		return
 	}
-	if alive {
-		p.idle <- s // never blocks: at most size engines exist; Close drains idle after setting closed
+	p.idle <- s // never blocks: at most size engines exist; Close drains idle after setting closed
+	p.mu.Unlock()
+}
+
+// retire closes a dead engine and, unless the pool is closed, starts its replacement.
+func (p *Pool) retire(s Searcher) {
+	p.mu.Lock()
+	if p.closed {
 		p.mu.Unlock()
+		_ = s.Close()
+		p.alive.Add(-1)
 		return
 	}
 	p.wg.Add(1) // under mu, so it cannot land after Close has started wg.Wait
@@ -103,6 +131,17 @@ func (p *Pool) Release(s Searcher) {
 	_ = s.Close()
 	p.alive.Add(-1)
 	go p.replace()
+}
+
+// Release returns an engine. Dead engines are closed and replaced asynchronously. After Close the engine is
+// closed instead of being returned or replaced, so no process outlives the pool.
+func (p *Pool) Release(s Searcher) {
+	p.inUse.Add(-1)
+	if s.Alive() {
+		p.putBack(s)
+		return
+	}
+	p.retire(s)
 }
 
 func (p *Pool) replace() {

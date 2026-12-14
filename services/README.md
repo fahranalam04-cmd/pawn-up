@@ -154,7 +154,8 @@ All responses are JSON. Scores are from the side to move's point of view.
 | GET | `/metrics` | Prometheus: `pawnup_http_requests_total{route,method,code}`, `pawnup_http_request_duration_seconds{route}`, `pawnup_engine_pool_{in_use,alive,size}`, `pawnup_analyze_in_flight`, `pawnup_analyze_rejected_total`, `pawnup_analyze_total{outcome}`, Go/process collectors |
 
 `theme` is a Lichess theme name (`fork`, `mateIn2`, `backRankMate`, ...). Route labels are the matched patterns,
-so metric cardinality does not grow with ids.
+so metric cardinality does not grow with ids, and the method label is one of the seven standard methods or
+`other`, so it does not grow with made-up methods either.
 
 ```sh
 curl -s localhost:8080/v1/puzzles/random?tier=club
@@ -166,7 +167,7 @@ curl -s -X POST localhost:8080/v1/analyze -d '{"fen":"6k1/5ppp/8/8/8/8/8/R5K1 w 
 `.github/workflows/ci.yml` runs, on every push to `main`/`feat/**`/`fix/**` and on pull requests:
 
 - **node**: `src/tools/puzzle-test.js`, `src/tools/tiers-test.js`, `src/tools/path-test.js`,
-  `src/tools/progress-test.js`, `src/tools/learn-verify.js --quick` (all
+  `src/tools/progress-test.js`, `src/tools/coach-headless-test.js`, `src/tools/learn-verify.js --quick` (all
   headless, no engine, no browser), and `node src/build.js` producing a page over 1 MB. The browser smoke tests
   (`puzzle-smoke`, `play-smoke`, `learn-smoke`) and engine-backed tools are not run in CI.
 - **go**: `gofmt`, `go vet`, `staticcheck`, and `go test -race` over every package, **including the integration

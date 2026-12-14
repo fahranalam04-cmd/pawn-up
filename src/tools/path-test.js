@@ -258,13 +258,22 @@ class El {
 }
 const tiersScript = R('tiers.js').replace('/*TIERS*/null', () => R('tiers.json').trim());
 const puzzleScript = (R('puzzle.head.js') + tiersScript + R('path.js') + R('path.map.js') + R('puzzle.tail.js')).replace('/*PUZZLES*/', () => R('puzzles.json').trim());
-function boot(store) {
+// `tabs` (optional): an array shared by pages open on the same store; a write that changes a value fires 'storage' in the
+// others, as browsers do
+function boot(store, tabs) {
   const els = {}, boards = [], winL = {};
   const document = {
     getElementById: (id) => els[id] || (els[id] = new El(id)), querySelectorAll: () => [], querySelector: () => new El(), createElement: () => new El(),
     documentElement: { dataset: {} }, body: { dataset: { view: 'puzzles' }, appendChild() {} }, visibilityState: 'visible', addEventListener() {}
   };
-  const localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+  const localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => {
+      const old = k in store ? store[k] : null; store[k] = String(v);
+      if (tabs && old !== store[k]) tabs.forEach((o) => { if (o.winL !== winL) (o.winL.storage || []).forEach((fn) => fn({ key: k, oldValue: old, newValue: store[k], storageArea: o.localStorage })); });
+    },
+    removeItem: (k) => { delete store[k]; }
+  };
   const PU = {
     sfx: new Proxy({}, { get: () => () => {} }), sound: { muted: false, style: 'wood', hasCustom: () => false }, moveSound: () => {},
     Board: class { constructor(el, o) { this.opts = o; boards.push(this); } set(g) { this.g = g; } clearAnno() {} }, showView() {}
@@ -294,7 +303,10 @@ function boot(store) {
     boards[0].opts.onMove(m.from, m.to, m.promotion);
     await sleep(900);
   };
-  return { PU, D, els, sleep, waitPlay, solve, wrong, winL, click: (id) => els[id].fire('click') };
+  const me = { PU, D, els, sleep, waitPlay, solve, wrong, winL, localStorage, click: (id) => els[id].fire('click'),
+    hide: () => { document.visibilityState = 'hidden'; (winL.pagehide || []).forEach((fn) => fn({})); } };
+  if (tabs) tabs.push(me);
+  return me;
 }
 
 (async () => {
@@ -434,6 +446,34 @@ function boot(store) {
     pass++; console.log('ok Level row: Expert opens at once for the path and Rated, survives a reload; switching levels restarts Rated');
 
   } catch (e) { console.error('FAIL page:', e.stack || e); process.exitCode = 1; }
+
+  // two tabs on one store: tab A solves three Rated puzzles; tab B, opened earlier, then clicks Next and is closed.
+  // B must not put back its old rating, solved list or XP (the reviewer's reproduction: rating 436 -> 400, 3 solved -> 0).
+  try {
+    const store2 = {}, tabs = [];
+    const B = boot(store2, tabs), A2 = boot(store2, tabs);
+    const pick = (T) => { T.els.homeModes.fire('click', { dataset: { mode: 'rated' }, closest() { return this; } }); };
+    pick(A2);
+    for (let k = 1; k <= 3; k++) { if (k > 1) A2.click('nextBtn'); await A2.solve(); }
+    A2.PU.progress.flush();
+    const want = { v2: store2['pawnup.v2'], prog: store2['pawnup.prog'] };
+    const saved = JSON.parse(want.v2);
+    assert.ok(saved.rating > 400 && saved.solved.length === 3, 'A saved its solves: rating ' + saved.rating + ', ' + saved.solved.length + ' solved');
+    assert.ok(JSON.parse(want.prog).xp > 0);
+    pick(B); await B.waitPlay();
+    B.click('nextBtn'); await B.waitPlay();
+    await B.solve();
+    B.click('nextBtn'); await B.waitPlay();
+    B.hide(); B.PU.progress.flush();
+    const now2 = JSON.parse(store2['pawnup.v2']);
+    assert.strictEqual(now2.rating, saved.rating, 'B reset the stored rating to ' + now2.rating);
+    assert.strictEqual(now2.solved.length, 3, 'B reset the solved list to ' + now2.solved.length);
+    assert.strictEqual(store2['pawnup.v2'], want.v2, 'B wrote pawnup.v2'); assert.strictEqual(store2['pawnup.prog'], want.prog, 'B wrote pawnup.prog');
+    assert.strictEqual(B.PU.progress.stale, true, 'B was told another tab saved'); assert.strictEqual(A2.PU.progress.stale, false);
+    A2.click('nextBtn'); await A2.solve();
+    assert.strictEqual(JSON.parse(store2['pawnup.v2']).solved.length, 4, 'the up-to-date tab keeps saving');
+    pass++; console.log('ok two tabs: after tab A saves (rating ' + saved.rating + ', 3 solved), tab B\'s Next, solve and close write nothing');
+  } catch (e) { console.error('FAIL two tabs:', e.stack || e); process.exitCode = 1; }
   console.log(pass + ' path tests passed');
   process.exit(process.exitCode || 0);
 })();

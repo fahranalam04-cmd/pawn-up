@@ -1199,6 +1199,18 @@ body { margin: 0; }
 .pu-toast.show { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { .pu-toast, .lvl-bar i, .ring-fg { transition: none; } }
 
+/* Another tab saved progress: this tab stops saving and asks for a reload (progress.js). Fixed, never modal. */
+.pu-stale {
+  position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); z-index: 1001; transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center;
+  padding: 10px 12px 10px 16px; border: 1px solid var(--bad); border-radius: 12px; background: var(--panel); color: var(--fg);
+  box-shadow: var(--shadow); font-size: 14px; font-weight: 700; line-height: 1.4; animation: pu-stale-in .25s ease-out;
+}
+.pu-stale span { flex: 1 1 220px; }
+.pu-stale .btn { flex: none; }
+@keyframes pu-stale-in { from { opacity: 0; transform: translate(-50%, -8px); } }
+@media (prefers-reduced-motion: reduce) { .pu-stale { animation: none; } }
+
 /* Progress backup: a header button and a small panel under the header (backup.js) */
 .top-tools { display: flex; align-items: center; gap: 8px; }
 .bk-panel {
@@ -2254,6 +2266,10 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
 // Restore is two-phase: the chosen backup is parked in sessionStorage and the page reloads. This script runs
 // first in the page, so the next load writes the backup into localStorage before any module reads its state.
 // Writing directly would not work: the modules' own pagehide handlers would save over it during the reload.
+//
+// The write is all or nothing: the current pawnup.* values are kept in memory, and if any write fails (usually the
+// browser's storage quota: custom sounds take megabytes) they are put back, and the panel says why. Progress keys are
+// written before the big sound keys.
 (function () {
   'use strict';
   const PREFIX = 'pawnup.';
@@ -2261,14 +2277,22 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
   const KEY_RE = /^pawnup\.[A-Za-z0-9_.-]{1,40}$/;
   const MAX = 8e6;
 
-  // Phase 2 (top of the page): apply a parked restore.
-  let restored = null;
+  // Phase 2 (top of the page): apply a parked restore. The parked copy is removed only once the backup is written, or
+  // once it has failed and been rolled back (then the panel offers it again rather than retrying it on every later
+  // load, where it could replace progress made since without asking). A parked copy that isn't a backup is dropped.
+  let restored = null, failed = null;
+  let session = null;
+  try { session = window.sessionStorage; } catch (e) {}
   try {
-    const parked = sessionStorage.getItem(PARK);
+    const parked = session && session.getItem(PARK);
     if (parked) {
-      sessionStorage.removeItem(PARK);
       const b = parse(parked);
-      if (b.ok) { writeAll(b.data); restored = b; }
+      if (!b.ok) session.removeItem(PARK);
+      else {
+        const w = writeAll(b.data);
+        session.removeItem(PARK);
+        if (w.ok) restored = b; else failed = { b, w };
+      }
     }
   } catch (e) {}
 
@@ -2278,11 +2302,39 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
     for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k && k.indexOf(PREFIX) === 0) out.push(k); }
     return out;
   }
+  // progress first (the puzzle save, XP and streak, lessons, games), then everything else, then the custom sounds
+  // smallest first; a write that runs out of room then fails on a sound, after the progress was already in
+  // (function declarations, not consts: phase 2 above runs before this point)
+  function rank(k) { return k === 'pawnup.v2' || k === 'pawnup.prog' ? 0 : k.indexOf('pawnup.snd.') === 0 ? 2 : 1; }
+  function isQuota(e) { return !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014); }
+  // Replace every pawnup.* key with the backup's, all or nothing. Returns { ok } or { ok: false, quota, lost }:
+  // quota = out of storage space; lost = even the old values could not all be put back (should not happen: they fitted).
   function writeAll(data) {
     const store = ls();
-    if (!store) throw new Error('storage');
-    ourKeys(store).forEach((k) => store.removeItem(k));
-    Object.keys(data).forEach((k) => store.setItem(k, data[k]));
+    if (!store) return { ok: false, quota: false, lost: false, none: true };
+    const before = {};
+    let keys;
+    try { keys = ourKeys(store); keys.forEach((k) => { before[k] = store.getItem(k); }); } catch (e) { return { ok: false, quota: false, lost: false, none: true }; }
+    const order = Object.keys(data).sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? data[a].length - data[b].length : 0));
+    try {
+      keys.forEach((k) => store.removeItem(k));   // first, so the old sounds don't count against the space for the new ones
+      order.forEach((k) => store.setItem(k, data[k]));
+      return { ok: true };
+    } catch (e) {
+      // roll back: clear every pawnup.* key (new values under old names hold space too), then put the old ones back
+      let lost = false;
+      try { ourKeys(store).forEach((k) => store.removeItem(k)); } catch (e2) { lost = true; }
+      Object.keys(before).sort((a, b) => rank(a) - rank(b)).forEach((k) => {
+        try { store.setItem(k, before[k]); } catch (e3) { lost = true; }
+      });
+      return { ok: false, quota: isQuota(e), lost };
+    }
+  }
+  function failText(w) {
+    if (w.none) return 'This browser won’t let Pawn Up save anything (private window or blocked storage), so there is nowhere to restore to.';
+    return 'Your backup couldn’t be restored: ' +
+      (w.quota ? 'this browser is out of storage space for Pawn Up (custom sounds take the most room).' : 'this browser refused to save it.') +
+      (w.lost ? ' Some of your current progress could not be put back.' : ' Your progress here was left as it was.');
   }
 
   // A backup is { app: 'pawn-up', v: 1, saved: ISO date, data: { 'pawnup.x': '<raw stored string>' } }.
@@ -2448,15 +2500,29 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
   $('bkDo').addEventListener('click', () => {
     if (!pending) return;
     const raw = JSON.stringify({ app: 'pawn-up', v: 1, saved: pending.saved, data: pending.data });
-    try { sessionStorage.setItem(PARK, raw); location.reload(); return; } catch (e) {}
-    // No sessionStorage: write directly and reload at once (pagehide saves may keep a few seconds of current state).
-    try { writeAll(pending.data); location.reload(); }
-    catch (e) { status('This browser won’t let Pawn Up save anything (private window or blocked storage), so there is nowhere to restore to.', true); }
+    try { session.setItem(PARK, raw); location.reload(); return; } catch (e) {}
+    // No sessionStorage: write directly and reload at once. Saving is frozen first (progress and puzzles both check it),
+    // so no debounced or pagehide save can land on the restored values before the page is gone.
+    const prog = window.PU && PU.progress && PU.progress.freeze ? PU.progress : null;
+    if (prog) prog.freeze(true);
+    const w = writeAll(pending.data);
+    if (w.ok) { location.reload(); return; }
+    if (prog) prog.freeze(false);   // rolled back: this page's state is current again, so it must keep saving
+    status(failText(w), true);
   });
 
   if (restored) {
     const show = () => { if (window.PU && PU.progress && PU.progress.toast && PU.progress.mode === 'full') PU.progress.toast('Progress restored'); else { open(true); status('Progress restored from your backup.'); } };
     setTimeout(show, 600);
+  }
+  // a parked restore that failed: say why, and offer the same backup again (nothing was changed)
+  if (failed) {
+    open(true);
+    pending = failed.b;
+    const what = describe(failed.b);
+    $('bkConfirmText').textContent = 'Try this backup again' + (what ? ' (' + what + ')' : '') + '? Free some space first, for example by removing custom sounds.';
+    $('bkConfirm').hidden = false;
+    status(failText(failed.w), true);
   }
 
   window.PU = window.PU || {};
@@ -3341,10 +3407,38 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
     return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
   }
   const cpScore = (ev) => (ev.mate !== undefined ? (ev.mate > 0 ? 10000 - ev.mate * 10 : -10000 - ev.mate * 10) : ev.cp);
+  // The game's own end in g: checkmate, or a draw (stalemate, insufficient material, threefold repetition, the
+  // fifty-move rule). Threefold needs g's history: a fresh new Chess(fen) never sees it (use terminalAt).
   function terminalEval(g) {
     if (g.in_checkmate()) return { mate: 0, winner: other(g.turn()) };
-    if (g.in_stalemate() || g.insufficient_material() || g.in_threefold_repetition()) return { cp: 0 };
+    if (g.in_draw()) return { cp: 0 };   // chess.js in_draw = stalemate, material, threefold or halfmove clock >= 100
     return null;
+  }
+  // ---------- a position with its history ----------
+  // Position i of a game (fens[0] the start, moves[k] the UCI move from fens[k] to fens[k + 1]) is only known with
+  // the moves since the last capture or pawn move (its halfmove clock): no earlier position can come back, so that
+  // is all a repetition needs. -> k, the first ply of that stretch
+  function histStart(fens, i) {
+    const hm = +((fens[i] || '').split(' ')[4]) || 0;
+    return Math.max(0, i - hm);
+  }
+  // The UCI "position" command for position i, with the moves that lead to it, so Stockfish sees repetitions:
+  //   'position fen <fens[k]> moves <moves[k]> ... <moves[i-1]>'   (just 'position fen <fens[i]>' with no moves)
+  // Also used as the cache key for the position: the same FEN reached another way can be a repetition.
+  function positionCmd(fens, moves, i) {
+    const k = histStart(fens, i);
+    return 'position fen ' + fens[k] + (i > k ? ' moves ' + moves.slice(k, i).join(' ') : '');
+  }
+  // terminalEval for position i with its real history (threefold repetition included); null when the game goes on
+  function terminalAt(fens, moves, i) {
+    const k = histStart(fens, i);
+    let g;
+    try {
+      g = new Chess(fens[k]);
+      for (let j = k; j < i; j++) if (!g.move(mv(moves[j]))) { g = null; break; }
+    } catch (e) { g = null; }
+    if (!g || g.fen() !== fens[i]) g = new Chess(fens[i]);   // a record that doesn't replay: the position alone
+    return terminalEval(g);
   }
 
   // ---------- board geometry ----------
@@ -3855,6 +3949,11 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
     let wpPlayed = wpFor(pe.e, mover);
     // a terminal position after the move (mate or stalemate) is exact
     if (B && B.terminal) { wpPlayed = wpFor(B.e, mover); pe.e = B.e; pe.same = true; }
+    // checkmating is always the best move, whichever mate the engine listed first (its mate scores count a
+    // mate already on the board as 0, which reads as "no mate" below)
+    const gm = new Chess(fen), pm = gm.move(mv(u));
+    const deliversMate = !!pm && gm.in_checkmate();
+    if (deliversMate) { pe.e = { mate: 0, winner: mover }; wpPlayed = 1; pe.same = true; }
     // searched on its own, the played move can score above the engine's first choice: then it counts as the
     // best, but only that: the two searches disagree, so no Great or Brilliant on top
     const pBeatsA = !!(pe.fromP && pe.same && wpPlayed > wpBest + 0.001);
@@ -3868,7 +3967,7 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
     const mateAvoided = !theirMateP || theirMateA;
     const slowerMate = myMateA && myMateP && myMateP > myMateA;
     const fasterLoss = theirMateA && theirMateP && theirMateP < theirMateA;
-    const isBest = u === best || legal === 1 || (pe.same && wpBest - wpPlayed <= 0.001 && mateKept && mateAvoided && !slowerMate && !fasterLoss);
+    const isBest = u === best || legal === 1 || deliversMate || (pe.same && wpBest - wpPlayed <= 0.001 && mateKept && mateAvoided && !slowerMate && !fasterLoss);
     let loss = isBest ? 0 : Math.max(0, wpBest - wpPlayed);
     // being mated either way: losing faster costs at least an inaccuracy (a mistake when it throws away
     // two moves or more of defence), even though the win chances are both 0
@@ -4186,7 +4285,7 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
     VAL, NAME, SIDE, other, mv, uciOf, esc, wpW, wpFor, mateFor, evText, cpScore, terminalEval, parseB, attacksFrom, attackersOf,
     seeOn, hangers, mateMoves, motifs, lineOutcome, goodPoints, standing, numbered, sanOf, whoFor, matText, listPieces,
     classify, sacrifice, gameAccuracy, explain, threatsAgainst, hintFor, PHRASE, joinPts, flipTurn,
-    needsPlayedScore, qGain, qStats
+    needsPlayedScore, qGain, qStats, positionCmd, terminalAt
   };
 });
 
@@ -4201,7 +4300,11 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
 //   recordLesson({ id, stars, firstTime }) -> events
 //   state() -> { level, xp, xpInLevel, xpForNext, today, goal, streak, best, themes, hist, mode }
 //   mode ('full' | 'minimal' | 'zen'), onChange(fn) -> unsubscribe, toast(text)
-// Extras: setGoal(n), freezes(), importLegacy({ xp, attempts, rating }), flush().
+// Extras: setGoal(n), freezes(), importLegacy({ xp, attempts, rating }), flush(), stale, freeze(on).
+// Two tabs: when another tab saves puzzle progress or XP (a 'storage' event for pawnup.v2 or pawnup.prog, or a cleared
+// store), this tab's copy is out of date, so it stops writing for good (`stale`; the Puzzles tab checks it too) and shows a
+// banner with a Reload button. A tab writes only what changed since its last save, so a tab that was only looked at
+// never overwrites anything when it is hidden or closed.
 // `newRating` (optional) is your rating after a rated puzzle; it feeds the sparkline history.
 (function (root, factory) {
   const lib = factory();
@@ -4213,6 +4316,7 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const KEY = 'pawnup.prog';
+  const WATCHED = ['pawnup.v2', 'pawnup.prog'];   // keys whose change in another tab makes this tab's saved state stale
   const MODES = ['full', 'minimal', 'zen'];
   const GOALS = [3, 5, 10, 20];
   const DAY = 864e5;
@@ -4316,17 +4420,32 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
     S.hist = S.hist.filter((h) => Array.isArray(h) && isFinite(h[0]) && isFinite(h[1]));
 
     // ---------- saving (debounced; flushed when the page is hidden or closed) ----------
-    let timer = null;
+    // dirty: changed since the last write. stale: another tab has saved since this one loaded (never cleared: reload).
+    // frozen: a restore is about to reload the page (see backup.js), so nothing may land on the restored values.
+    let timer = null, dirty = false, stale = false, frozen = false;
     function flush() {
       if (timer) { clearTimeout(timer); timer = null; }
-      try { if (storage) storage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+      if (!dirty || stale || frozen || !storage) return;
+      try { storage.setItem(KEY, JSON.stringify(S)); dirty = false; } catch (e) {}
     }
     function save(now2) {
+      dirty = true;
       if (now2 || !debounce) return flush();
       if (!timer) { timer = setTimeout(flush, debounce); if (timer && timer.unref) timer.unref(); }
     }
     if (doc && doc.addEventListener) doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'hidden') flush(); });
     if (win && win.addEventListener) win.addEventListener('pagehide', flush);
+    // Another tab wrote. Only the progress keys count: every page load writes its tab ('pawnup.view'), and settings such as
+    // sound don't overwrite anyone's progress. sessionStorage events (the parked restore) are not ours.
+    function onStorage(e) {
+      if (!e || stale) return;
+      try { if (e.storageArea && win.sessionStorage && e.storageArea === win.sessionStorage) return; } catch (err) {}
+      if (e.key != null && WATCHED.indexOf(e.key) < 0) return;
+      stale = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      showStale();
+    }
+    if (win && win.addEventListener) win.addEventListener('storage', onStorage);
 
     const subs = new Set();
     const notify = () => subs.forEach((fn) => { try { fn(api.state()); } catch (e) {} });
@@ -4433,8 +4552,34 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
         return true;
       },
       flush,
+      // true once another tab has saved: nothing here (progress or puzzles) is written again until the page is reloaded
+      get stale() { return stale; },
+      // stop (or allow again) every write without a banner, for a restore that writes the store itself and then reloads
+      freeze(on) { frozen = on !== false; if (frozen && timer) { clearTimeout(timer); timer = null; } },
+      get frozen() { return frozen; },
       toast(text) { if (S.mode === 'full' && text) showToast(String(text)); }
     };
+
+    // ---------- the "updated in another tab" banner: fixed, never modal, made here so the page needs no markup ----------
+    let staleBar = null;
+    function showStale() {
+      if (staleBar || !doc || !doc.body || !doc.createElement) return;
+      try {
+        staleBar = doc.createElement('div');
+        staleBar.className = 'pu-stale';
+        staleBar.setAttribute('role', 'alert');
+        const msg = doc.createElement('span');
+        msg.textContent = 'Pawn Up was updated in another tab. Reload to continue with your latest progress.';
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn primary';
+        btn.textContent = 'Reload';
+        btn.addEventListener('click', () => { try { win.location.reload(); } catch (e) {} });
+        staleBar.appendChild(msg);
+        staleBar.appendChild(btn);
+        doc.body.appendChild(staleBar);
+      } catch (e) {}
+    }
 
     // ---------- toasts: fixed, never take clicks or focus, 1.5 s, merged when they come fast ----------
     let box = null, hideT = null, shownAt = 0, parts = [];
@@ -4459,7 +4604,7 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
     return api;
   }
 
-  return { create, xpFor, lessonXp, levelOf, xpStep, xpToReach, applyStreak, liveStreak, updateMastery, masteryOf, labelOf, scoreOf, dayKey, dayNum, KEY, MODES, GOALS };
+  return { create, WATCHED, xpFor, lessonXp, levelOf, xpStep, xpToReach, applyStreak, liveStreak, updateMastery, masteryOf, labelOf, scoreOf, dayKey, dayNum, KEY, MODES, GOALS };
 });
 
 </script>
@@ -5540,8 +5685,12 @@ button, a, label, summary, select { touch-action: manipulation; -webkit-tap-high
   const PATH = PU.path && PU.path.ZONES && PU.path.ZONES.length && TR ? PU.path : null;
   function normPath() { if (PATH) S.path = PATH.norm(S.path, S.rating, known); }
   normPath();
+  // Never written once another tab has saved (PU.progress.stale: this copy is out of date, a banner asks for a reload)
+  // or while a restore is about to reload the page (PU.progress.frozen). Checked at write time, not at boot.
+  const mayWrite = () => !(PU.progress && (PU.progress.stale || PU.progress.frozen));
   const save = () => {
     S.seen = [...SEEN]; S.solved = [...SOLVED]; S.missed = [...MISSED]; S.fin = [...FIN];
+    if (!mayWrite()) return;
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
   };
   const todayKey = () => pz.dayKey(new Date());
@@ -7661,44 +7810,95 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
   }
 
   // ---------- engine ----------
-  const Engine = (() => {
-    let worker = null, booting = null, cur = null, kind = '';
+  // ENGINE-BEGIN
+  // The Stockfish job queue. No DOM or page state (it only needs setTimeout), so src/tools/headless-test.js can
+  // slice this block out of play.js and drive it in Node with a fake worker.
+  //   makers: [{ make: () => Worker, ms: boot timeout, kind: 'fast' | 'slow' }], tried in order until one says uciok
+  //   analyse(fen, { depth, multipv, movetime, searchmoves, tag, pos }) -> Promise<{ best, lines } | null>
+  //   pos: the UCI position command with the game's moves (Coach.positionCmd); fen stays the position searched
+  // A worker that dies after booting (an Emscripten abort, out of memory on a phone) never sends its bestmove, so it
+  // is caught twice over: a worker error, and a watchdog on every search (its time budget plus a grace period, then
+  // "stop" and a short wait). Either way the search running and every search queued get null, the worker is thrown
+  // away and the next search boots a new one; a WASM build that crashes twice is skipped for asm.js after that.
+  function makeEngine(makers, opt) {
+    opt = opt || {};
+    const GRACE = opt.grace || 5000, SLOW_GRACE = opt.slowGrace || 15000, STOP_GRACE = opt.stopGrace || 3000;
+    // how long a "stop" may take to bring the bestmove (the old asm.js build may only see it between iterations)
+    const stopGrace = () => (kind === 'slow' ? SLOW_GRACE : STOP_GRACE);
+    const NO_TIME = opt.noTime || 30000;   // budget of a search with no movetime
+    const MAX_CRASHES = 4, FAST_STRIKES = 2;
+    let worker = null, booting = null, cur = null, kind = '', dog = 0, crashes = 0, fastCrashes = 0;
     const queue = [];
     const listeners = [];
     const PAUSABLE = ['coach', 'review'];
     const afterBots = () => { let k = 0; while (k < queue.length && queue[k].opt.tag === 'bot') k++; return k; };
     const setStatus = (s) => listeners.forEach((f) => f(s, kind));
-    function blobWorker(src) { return new Worker(URL.createObjectURL(new Blob([src], { type: 'application/javascript' }))); }
-    function makeWasm() {
-      const js = $('sfJs'), bin = $('sfWasm');
-      if (!js || !bin || typeof WebAssembly !== 'object') throw new Error('no wasm');
-      return blobWorker('self.SFWASM=Uint8Array.from(atob("' + bin.textContent.trim() + '"),function(c){return c.charCodeAt(0)});\n' + js.textContent);
-    }
-    function makeAsm() { return blobWorker("importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');"); }
-    function attempt(make, ms) {
+    const POS = /^position fen [^\n]+$/;
+    function attempt(m) {
       return new Promise((res, rej) => {
         let w;
-        try { w = make(); } catch (e) { rej(e); return; }
-        const t = setTimeout(() => { w.terminate(); rej(new Error('timeout')); }, ms);
-        w.onerror = (e) => { clearTimeout(t); w.terminate(); rej(e); };
+        try { w = m.make(); } catch (e) { rej(e); return; }
+        const t = setTimeout(() => { try { w.terminate(); } catch (e) {} rej(new Error('timeout')); }, m.ms);
+        w.onerror = (e) => { clearTimeout(t); try { w.terminate(); } catch (x) {} rej(e); };
         w.onmessage = (e) => { if (e.data === 'uciok') { clearTimeout(t); res(w); } };
-        w.postMessage('uci');
+        try { w.postMessage('uci'); } catch (e) { clearTimeout(t); rej(e); }
       });
     }
     function boot() {
       if (!booting) {
         setStatus('loading');
-        booting = attempt(makeWasm, 9000).then((w) => { kind = 'fast'; return w; })
-          .catch(() => attempt(makeAsm, 25000).then((w) => { kind = 'slow'; return w; }))
-          .then((w) => {
-            worker = w; w.onerror = null; w.onmessage = (e) => onLine(String(e.data));
-            w.postMessage('setoption name Hash value 32');
-            setStatus('ready');
-            return w;
-          })
-          .catch((e) => { setStatus('failed'); throw e; });
+        let list = fastCrashes >= FAST_STRIKES ? makers.filter((m) => m.kind !== 'fast') : makers;
+        if (!list.length) list = makers;
+        let p = Promise.reject(new Error('no engine'));
+        list.forEach((m) => { p = p.catch(() => attempt(m).then((w) => { kind = m.kind; return w; })); });
+        booting = p.then((w) => {
+          worker = w;
+          // kept for the worker's whole life: a crash mid-game must not leave the queue waiting forever
+          w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); crash(w); };
+          w.onmessageerror = () => crash(w);
+          w.onmessage = (e) => { if (worker === w) onLine(String(e.data)); };
+          w.postMessage('setoption name Hash value 32');
+          setStatus('ready');
+          return w;
+        }).catch((e) => { setStatus('failed'); throw e; });
       }
       return booting;
+    }
+    // the worker died (or stopped answering): every search waiting on it gets null, and the next one reboots
+    function crash(w) {
+      if (!w || w !== worker) return;
+      const j = cur;
+      clearTimeout(dog); dog = 0;
+      worker = null; cur = null; booting = null;
+      try { w.terminate(); } catch (e) {}
+      crashes++;
+      if (kind === 'fast') fastCrashes++;
+      if (crashes >= MAX_CRASHES) {
+        // it keeps dying (four times without one search finishing): stop rebooting (the page says to reload)
+        booting = Promise.reject(new Error('the engine keeps crashing'));
+        booting.catch(() => {});
+        setStatus('failed');
+      } else setStatus('crashed');
+      if (j) j.resolve(null);
+      queue.splice(0).forEach((q) => q.resolve(null));
+    }
+    // watchdog for the search j: after ms, ask for "stop"; no bestmove even then means the worker is dead
+    function arm(j, ms) {
+      clearTimeout(dog);
+      const w = worker;
+      dog = setTimeout(() => {
+        if (cur !== j || worker !== w) return;
+        try { w.postMessage('stop'); } catch (e) { crash(w); return; }
+        dog = setTimeout(() => { if (cur === j) crash(w); }, stopGrace());
+      }, ms);
+    }
+    // send "stop" to the running search; its bestmove must now come quickly
+    function stopCur() {
+      const w = worker;
+      try { w.postMessage('stop'); } catch (e) { crash(w); return; }
+      clearTimeout(dog);
+      const j = cur;
+      dog = setTimeout(() => { if (cur === j) crash(w); }, stopGrace());
     }
     function onLine(line) {
       if (!cur) return;
@@ -7711,6 +7911,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
         l[sc[1]] = +sc[2];
         cur.lines[k - 1] = l;
       } else if (line.startsWith('bestmove')) {
+        clearTimeout(dog); dog = 0;
+        crashes = 0;   // only crashes in a row count toward giving up
         const j = cur; cur = null;
         if (j.requeue && !j.cancelled) { j.requeue = false; j.lines = []; queue.splice(afterBots(), 0, j); pump(); return; }
         const white = j.fen.split(' ')[1] === 'w';
@@ -7727,12 +7929,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     async function pump() {
       if (cur || !queue.length) return;
       try { await boot(); } catch (e) { queue.splice(0).forEach((j) => j.resolve(null)); return; }
-      if (cur || !queue.length) return;
+      if (cur || !queue.length || !worker) return;
       cur = queue.shift();
-      const o = cur.opt;
-      worker.postMessage('setoption name MultiPV value ' + (o.multipv || 1));
-      worker.postMessage('position fen ' + cur.fen);
-      worker.postMessage('go depth ' + (o.depth || 12) + (o.movetime ? ' movetime ' + o.movetime : '') + (o.searchmoves ? ' searchmoves ' + o.searchmoves : ''));
+      const o = cur.opt, w = worker;
+      arm(cur, (o.movetime || NO_TIME) + (kind === 'slow' ? SLOW_GRACE : GRACE));
+      try {
+        w.postMessage('setoption name MultiPV value ' + (o.multipv || 1));
+        w.postMessage(typeof o.pos === 'string' && POS.test(o.pos) ? o.pos : 'position fen ' + cur.fen);
+        w.postMessage('go depth ' + (o.depth || 12) + (o.movetime ? ' movetime ' + o.movetime : '') + (o.searchmoves ? ' searchmoves ' + o.searchmoves : ''));
+      } catch (e) { crash(w); }
     }
     return {
       analyse(fen, opt) {
@@ -7742,20 +7947,29 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
             // the bot never waits behind the coach: its search goes first, and a coach or review search that is
             // running is stopped and run again straight after it (the hash table keeps most of its work)
             queue.splice(afterBots(), 0, job);
-            if (cur && worker && !cur.cancelled && !cur.requeue && PAUSABLE.includes(cur.opt.tag || 'coach')) { cur.requeue = true; worker.postMessage('stop'); }
+            if (cur && worker && !cur.cancelled && !cur.requeue && PAUSABLE.includes(cur.opt.tag || 'coach')) { cur.requeue = true; stopCur(); }
           } else queue.push(job);
           pump();
         });
       },
       cancel(tag) {
         for (let i = queue.length - 1; i >= 0; i--) if (queue[i].opt.tag === tag) queue.splice(i, 1)[0].resolve(null);
-        if (cur && cur.opt.tag === tag && !cur.cancelled) { cur.cancelled = true; worker.postMessage('stop'); }
+        if (cur && worker && cur.opt.tag === tag && !cur.cancelled) { cur.cancelled = true; stopCur(); }
       },
       boot() { return boot().catch(() => null); },
       onStatus(f) { listeners.push(f); },
       get kind() { return kind; }
     };
-  })();
+  }
+  // ENGINE-END
+  function blobWorker(src) { return new Worker(URL.createObjectURL(new Blob([src], { type: 'application/javascript' }))); }
+  function makeWasm() {
+    const js = $('sfJs'), bin = $('sfWasm');
+    if (!js || !bin || typeof WebAssembly !== 'object') throw new Error('no wasm');
+    return blobWorker('self.SFWASM=Uint8Array.from(atob("' + bin.textContent.trim() + '"),function(c){return c.charCodeAt(0)});\n' + js.textContent);
+  }
+  function makeAsm() { return blobWorker("importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');"); }
+  const Engine = makeEngine([{ make: makeWasm, ms: 9000, kind: 'fast' }, { make: makeAsm, ms: 25000, kind: 'slow' }]);
 
   // ---------- the coach (coach.js: move ratings and explanations, tested against Stockfish in Node) ----------
   const Coach = window.PUCoachFactory(Chess);
@@ -7776,25 +7990,33 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     if (cache.size > 400) cache.delete(cache.keys().next().value);
     return p;
   }
-  function analysis(fen, tag) {
-    if (cache.has(fen)) return cache.get(fen);
-    const t = terminalEval(new Chess(fen));
+  // h (optional) = { fens, moves, i }: the game the position came from, fens[i] === fen. With it Stockfish is sent the
+  // moves that led here (Coach.positionCmd) and a threefold repetition counts as the game's end, like overState;
+  // the cache key is that position command, since the same FEN reached another way can be a repetition.
+  const histOf = (fen, h) => (h && h.fens && h.moves && h.fens[h.i] === fen ? h : null);
+  const posKey = (fen, h) => (h ? Coach.positionCmd(h.fens, h.moves, h.i) : 'position fen ' + fen);
+  function analysis(fen, tag, h) {
+    h = histOf(fen, h);
+    const key = posKey(fen, h);
+    if (cache.has(key)) return cache.get(key);
+    const t = h ? Coach.terminalAt(h.fens, h.moves, h.i) : terminalEval(new Chess(fen));
     const p = t ? Promise.resolve({ e: t, pv: [], lines: [], terminal: true })
-      : Engine.analyse(fen, { depth: DEPTH, multipv: 3, movetime: CAP_MS, tag: tag || 'coach' }).then((r) => {
-        if (!r || !r.lines.length) { if (cache.get(fen) === p) cache.delete(fen); return null; }
+      : Engine.analyse(fen, { depth: DEPTH, multipv: 3, movetime: CAP_MS, tag: tag || 'coach', pos: key }).then((r) => {
+        if (!r || !r.lines.length) { if (cache.get(key) === p) cache.delete(key); return null; }
         const lines = r.lines.map(toLine);
         return { e: lines[0].e, pv: lines[0].pv, lines };
       });
-    return remember(fen, p);
+    return remember(key, p);
   }
   // The played move's own score, searched from the position before it with only that move allowed, at the same
   // depth as A: so "how much worse than the best move" compares two scores from one kind of search. Not needed
-  // (null) when A's top lines already include the move. -> { u, e, pv, d } or null
-  function scoreMove(fen, u, A, tag) {
+  // (null) when A's top lines already include the move. h: as for analysis(). -> { u, e, pv, d } or null
+  function scoreMove(fen, u, A, tag, h) {
     if (!A || A.terminal || (A.lines && A.lines.some((l) => l.u === u))) return Promise.resolve(null);
-    const key = 'move ' + fen + ' ' + u;
+    h = histOf(fen, h);
+    const pos = posKey(fen, h), key = 'move ' + pos + ' ' + u;
     if (cache.has(key)) return cache.get(key);
-    const p = Engine.analyse(fen, { depth: DEPTH, multipv: 1, movetime: CAP_MS, searchmoves: u, tag: tag || 'coach' }).then((r) => {
+    const p = Engine.analyse(fen, { depth: DEPTH, multipv: 1, movetime: CAP_MS, searchmoves: u, tag: tag || 'coach', pos }).then((r) => {
       if (!r || !r.lines.length) { if (cache.get(key) === p) cache.delete(key); return null; }
       return toLine(r.lines[0]);
     });
@@ -7854,6 +8076,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
   // src/tools/bot-sanity.js can slice this block out of play.js and run it in Node against real Stockfish.
   //   analyse(fen, { depth, multipv, movetime, searchmoves, tag }) -> Promise<{ best, lines: [{ depth, pv, cp|mate }] } | null>
   //   (scores from White's point of view, null = cancelled), exactly like Engine.analyse.
+  //   pick's o.pos (optional): the UCI position command with the game's moves (Coach.positionCmd), passed on to every
+  //   analyse call so the engine sees repetitions; an analyse without it (the Node tools) just searches the FEN.
   //   maiaPolicy(fens, ucis, rating) -> Promise<Float32Array|null>: Maia's raw logits for those moves (null = not available),
   //   fens being the game so far (oldest first, the position to move last). Optional: without it every bot uses Stockfish.
   function makeBotBrain(Chess, Coach, analyse, bookEntry, maiaPolicy) {
@@ -7892,6 +8116,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     }
     // A bot nearly always promotes to a queen: queen x3, an under-promotion x0.15 (without this a bot under-promoted
     // in about a quarter of its promotions, because the shallow search sees queen and rook as nearly equal)
+    const withPos = (opt, o) => (o && o.pos ? Object.assign(opt, { pos: o.pos }) : opt);
     const promoW = (u) => (u.length > 4 ? (u[4] === 'q' ? 3 : 0.15) : 1);
     const nonPawn = (g, c) => g.board().flat().reduce((s, p) => s + (p && p.color === c && p.type !== 'p' && p.type !== 'k' ? VAL[p.type] : 0), 0);
     // what a beginner's eye is drawn to: captures, checks, developing a piece, castling, the center pawns, an
@@ -7977,7 +8202,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
       if (!(o && o.noFeel)) {
         try {
           // (capped: while Stockfish is still starting the bot does not wait for its opinion)
-          const res = await Promise.race([analyse(fen, { depth: 8, multipv: 2, movetime: 200, tag: 'bot' }), new Promise((r) => setTimeout(() => r(null), 1500))]);
+          let timer = 0;
+          const res = await Promise.race([analyse(fen, withPos({ depth: 8, multipv: 2, movetime: 200, tag: 'bot' }, o)), new Promise((r) => { timer = setTimeout(() => r(null), 1500); })]);
+          clearTimeout(timer);
           if (res && res.lines.length) {
             const sgn = g.turn() === 'w' ? 1 : -1, ev = res.lines.map((l) => sgn * Coach.cpScore(l));
             info.top = ev[0]; info.second = ev.length > 1 ? ev[1] : null;
@@ -7990,6 +8217,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     // fens: the game so far (oldest first, the current position last), which Maia reads as history; o.maia === false switches Maia off
     async function pick(g, r, ply, fens, o) {
       const P = params(r);
+      const at = (opt) => withPos(opt, o);
       const legal = g.moves({ verbose: true });
       const info = { legal: legal.length, book: false, top: null, second: null, kind: null };
       if (legal.length === 1) return { u: uciOf(legal[0]), info };
@@ -8008,7 +8236,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
       if (!P.human) {
         // 1200+: the engine model (unchanged from v23)
         if (Math.random() < P.rand) return { u: uciOf(pickWeighted(legal, (m) => (m.captured ? 2.5 + VAL[m.captured] * 0.5 : 1) * (m.san.includes('+') ? 1.8 : 1))), info };
-        const res = await analyse(g.fen(), { depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' });
+        const res = await analyse(g.fen(), at({ depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' }));
         if (!res) return null;
         if (!res.lines.length) return { u: uciOf(legal[Math.floor(Math.random() * legal.length)]), info };
         const sgn = g.turn() === 'w' ? 1 : -1;
@@ -8022,7 +8250,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
       // moves a beginner looks at (captures, checks, development...), all scored by the same shallow search.
       const x = context(g);
       const fen = x.fen, sgn = x.me === 'w' ? 1 : -1;
-      const res = await analyse(fen, { depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' });
+      const res = await analyse(fen, at({ depth: P.depth, multipv: P.mpv, movetime: P.ms, tag: 'bot' }));
       if (!res) return null;
       if (!res.lines.length) return { u: uciOf(legal[Math.floor(Math.random() * legal.length)]), info };
       const score = new Map();
@@ -8031,7 +8259,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
       const pri = new Map(legal.map((m) => [uciOf(m), prior(m, x)]));
       const extra = legal.filter((m) => !score.has(uciOf(m)) && pri.get(uciOf(m)) >= 1.5).sort((a, b) => pri.get(uciOf(b)) - pri.get(uciOf(a))).slice(0, 8);
       if (extra.length) {
-        const r2 = await analyse(fen, { depth: P.depth, multipv: extra.length, movetime: P.ms, searchmoves: extra.map(uciOf).join(' '), tag: 'bot' });
+        const r2 = await analyse(fen, at({ depth: P.depth, multipv: extra.length, movetime: P.ms, searchmoves: extra.map(uciOf).join(' '), tag: 'bot' }));
         if (!r2) return null;
         r2.lines.forEach((l) => { if (!score.has(l.pv[0])) score.set(l.pv[0], sgn * Coach.cpScore(l)); });
       }
@@ -8786,7 +9014,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
   // finished analyses by FEN, so the training wheels can use the engine's verdict without waiting for it
   const done = new Map();
   const peek = (fen) => done.get(fen) || null;
-  const warm = (fen) => analysis(fen).then((a) => { if (a) { done.set(fen, a); if (done.size > 60) done.delete(done.keys().next().value); } return a; });
+  // the current game's position i (default: now) with its history, for analysis() and scoreMove()
+  const hAt = (i) => (G ? { fens: G.fens, moves: G.moves, i: i === undefined ? G.moves.length : i } : null);
+  const warm = (fen, h) => analysis(fen, undefined, h).then((a) => { if (a) { done.set(fen, a); if (done.size > 60) done.delete(done.keys().next().value); } return a; });
   const pBoard = new Board($('pBoard'), {
     movable: () => {
       if (mode === 'game' && G && !G.over && !G.busy && !G.warn && G.g.turn() === G.you) return G.you;
@@ -8804,7 +9034,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
   Engine.onStatus((s, kind) => {
     const chip = $('engineChip');
     chip.className = 'engine-chip' + (s === 'ready' ? ' ok' : s === 'failed' ? ' bad' : '');
-    chip.lastElementChild.textContent = s === 'loading' ? 'Starting Stockfish…' : s === 'ready' ? (kind === 'slow' ? 'Stockfish 10 ready (slow mode)' : 'Stockfish 19 ready') : 'The engine couldn’t start. Reload the page to try again.';
+    chip.lastElementChild.textContent = s === 'loading' ? 'Starting Stockfish…' : s === 'crashed' ? 'Stockfish stopped. It restarts with the next search.' : s === 'ready' ? (kind === 'slow' ? 'Stockfish 10 ready (slow mode)' : 'Stockfish 19 ready') : 'The engine couldn’t start. Reload the page to try again.';
   });
 
   // the one-line summary beside "Customise", so the folded settings are still visible
@@ -8891,7 +9121,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     if (!G) return;
     if (!unassisted()) G.assisted = true;
     const mine = !G.over && !G.warn && G.g.turn() === G.you;
-    if (k === 'evalbar' && cfg.evalbar) { const fen = G.g.fen(), id = G.id; warm(fen).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
+    if (k === 'evalbar' && cfg.evalbar) { const fen = G.g.fen(), id = G.id; warm(fen, hAt()).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
     if (k === 'threats' && mine) { if (cfg.threats) drawThreats(); else { pBoard.arrows = []; pBoard.render(); } }
     if (k === 'coach' && cfg.coach && mine) showBest(true);
     if (k === 'hints' && !cfg.hints) { pBoard.hints = []; pBoard.render(); }
@@ -9221,7 +9451,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     if (!G) return;
     const o = overState(G.g);
     if (o) { endGame(o); return; }
-    if (cfg.evalbar) { const fen = G.g.fen(), id = G.id; warm(fen).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
+    if (cfg.evalbar) { const fen = G.g.fen(), id = G.id; warm(fen, hAt()).then((a) => { if (a && G && G.id === id && G.g.fen() === fen) setEvalBar(a.e); }); }
     if (G.g.turn() === G.you) yourTurn(); else botTurn();
   }
   function yourTurn() {
@@ -9248,7 +9478,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
   function myTurnAssists() {
     if (!G || G.over || G.g.turn() !== G.you) return;
     if (cfg.coach) showBest(true);
-    else { warm(G.g.fen()); if (cfg.threats) drawThreats(); } // warm up, so hints, the rating of your move and the training wheels are quick
+    else { warm(G.g.fen(), hAt()); if (cfg.threats) drawThreats(); } // warm up, so hints, the rating of your move and the training wheels are quick
   }
   // threat arrows (an assist): what your opponent could take, or mate with, if you ignored it
   function drawThreats() {
@@ -9269,15 +9499,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     // The turn always goes on: whatever fails below (the pick, the think-time features, the move itself) the bot
     // still plays something, so "thinking" can never get stuck.
     let res = null, failed = false;
-    try { res = await Brain.pick(G.g, bot.r, G.moves.length, G.fens, { maia: cfg.maia !== false }); } catch (e) { failed = true; res = null; }
+    const pos = Coach.positionCmd(G.fens, G.moves, G.moves.length);   // the game's moves, so the engine sees repetitions
+    try { res = await Brain.pick(G.g, bot.r, G.moves.length, G.fens, { maia: cfg.maia !== false, pos }); } catch (e) { failed = true; res = null; }
     if (stale()) return;
     if (!res) {
       // an exception in the pick, or the engine could not run: the engine's quick top move, else any legal move
-      res = await fallbackPick(fen);
+      res = await fallbackPick(fen, pos);
       if (stale()) return;
       if (!failed && !G.engineMsg) {
         G.engineMsg = true;
-        setCoach(null, 'The engine stopped', '<p class="why">The engine isn’t running, so ' + esc(bot.name) + ' is playing quick moves instead. Reload the page to restart the engine.</p>');
+        setCoach(null, 'The engine stopped', '<p class="why">The engine stopped, so ' + esc(bot.name) + ' played a quick move instead. It restarts on its own; if this keeps happening, reload the page.</p>');
       }
     }
     const u = res.u, info = res.info;
@@ -9317,15 +9548,19 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     nextTurn();
   }
   // the bot's move when its normal pick failed: the engine's best move at a quick depth if it answers, else a random legal move
-  async function fallbackPick(fen) {
+  // pos: the game's position command (Coach.positionCmd), optional
+  async function fallbackPick(fen, pos) {
     const g = new Chess(fen), legal = g.moves({ verbose: true });
     const info = { legal: legal.length, book: false, top: null, second: null, kind: null };
     if (!legal.length) return { u: '', info };
+    // (the 2.5 s cap is cleared once the race is decided: left running it would cancel the next turn's search)
+    let timer = 0;
     try {
-      const r = await Promise.race([Engine.analyse(fen, { depth: 6, multipv: 1, movetime: 600, tag: 'bot' }), sleep(2500).then(() => { Engine.cancel('bot'); return null; })]);
+      const cap = new Promise((res) => { timer = setTimeout(() => { timer = 0; Engine.cancel('bot'); res(null); }, 2500); });
+      const r = await Promise.race([Engine.analyse(fen, { depth: 6, multipv: 1, movetime: 600, tag: 'bot', pos }), cap]);
       const b = r && r.best;
       if (b && legal.some((m) => uciOf(m) === b)) return { u: b, info };
-    } catch (e) {}
+    } catch (e) {} finally { clearTimeout(timer); }
     return { u: uciOf(legal[Math.floor(Math.random() * legal.length)]), info };
   }
   function record(m) {
@@ -9463,11 +9698,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
   async function rateMove(i) {
     if (G.cls[i]) return G.cls[i];
     const g0 = G, fen0 = G.fens[i], u0 = G.moves[i];
-    const [A, B] = await Promise.all([analysis(G.fens[i]), analysis(G.fens[i + 1])]);
+    const [A, B] = await Promise.all([analysis(G.fens[i], undefined, hAt(i)), analysis(G.fens[i + 1], undefined, hAt(i + 1))]);
     if (!A || !B) return null;
     // the played move scored in the same kind of search as the best move (when A's top lines don't include it)
     if (G !== g0 || G.fens[i] !== fen0 || G.moves[i] !== u0) return null;   // new game or take-back meanwhile
-    const P = needsPM(fen0, u0, A, B, inBookAt(g0.fens, i)) ? await scoreMove(fen0, u0, A) : null;
+    const P = needsPM(fen0, u0, A, B, inBookAt(g0.fens, i)) ? await scoreMove(fen0, u0, A, undefined, hAt(i)) : null;
     if (G !== g0 || G.fens[i] !== fen0 || G.moves[i] !== u0) return null;   // new game or take-back meanwhile
     const prev = i > 0 ? G.cls[i - 1] || null : null;
     const c = Coach.classify({ fen: G.fens[i], u: G.moves[i], A, B, P, prev, inBook: inBookAt(G.fens, i) });
@@ -9487,7 +9722,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     if (stale()) return;
     const c = await rateMove(i);
     if (stale()) return;
-    if (!c) { setCoach(null, 'Coach unavailable', '<p class="why">The engine isn’t running, so moves can’t be rated. Reload the page to try again.</p>'); return; }
+    if (!c) { setCoach(null, 'Coach unavailable', '<p class="why">The engine stopped before it could rate this move. It restarts on its own, so your next move should be rated; if not, reload the page.</p>'); return; }
     G.live[i] = c.cls;
     const inBook = c.cls === 'book';
     const x = Coach.explain({ fen: G.fens[i], u: G.moves[i], A: c.A, B: c.B, cls: c.cls, isYou: true, prev: G.cls[i - 1] || null, bookName: inBook ? openingName(G.fens.slice(0, i + 2)) : null });
@@ -9539,9 +9774,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     if (!G || G.over || G.warn || G.g.turn() !== G.you) return;   // not while the training-wheels warning is on the board
     const fen = G.g.fen(), id = G.id, gen = G.takebacks;
     if (!auto) setCoach(null, 'Thinking…', '', UI.bulb);
-    const A = await analysis(fen);
+    const A = await analysis(fen, undefined, hAt());
     // the position (or the game) may have moved on while the engine worked
-    if (!A || !G || G.id !== id || G.over || G.warn || G.takebacks !== gen || G.g.fen() !== fen || G.g.turn() !== G.you || !A.pv.length) return;
+    const current = G && G.id === id && !G.over && !G.warn && G.takebacks === gen && G.g.fen() === fen && G.g.turn() === G.you;
+    if (!A && !auto && current) { setCoach(null, 'Engine unavailable', '<p class="why">The engine stopped before it found the best move. It restarts on its own: ask again in a moment.</p>', UI.bulb); return; }
+    if (!A || !current || !A.pv.length) return;
     const best = A.pv[0];
     if (!auto && G.hintStep === 0) { G.hintStep = 1; G.hints++; }
     pBoard.hints = [best.slice(0, 2)];
@@ -9711,7 +9948,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
   $('flipBtn').addEventListener('click', () => {
     pBoard.flip = !pBoard.flip;
     if (G && G.warn) pBoard.set(pBoard.g, pBoard.last);
-    if (G) { renderGame(); if (cfg.evalbar) analysis(G.g.fen()).then((a) => a && setEvalBar(a.e)); }
+    if (G) { renderGame(); if (cfg.evalbar) analysis(G.g.fen(), undefined, hAt()).then((a) => a && setEvalBar(a.e)); }
   });
   $('resignBtn').addEventListener('click', () => { if (G && !G.over) $('resignConfirm').hidden = false; });
   $('resignNo').addEventListener('click', () => { $('resignConfirm').hidden = true; });
@@ -9756,6 +9993,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     // v3: full-depth searches plus the played moves' own scores (rec.pm); older saved analyses are redone
     const saved = rec.an && rec.anV === 3 && rec.an.length === fens.length && rec.pm ? rec.an : null;
     R = { rec, fens, sans, an: saved, pm: saved ? rec.pm : null, ply: 0, retry: null };
+    // reviews saved before the analysis saw the game's moves: a game that ended by repetition (or the fifty-move rule)
+    // was scored on Stockfish's raw eval. Only the last position can be the game's end: score it as the draw it was.
+    if (R.an) {
+      const last = fens.length - 1, t = Coach.terminalAt(fens, rec.moves, last);
+      if (t && !R.an[last].terminal) { R.an = R.an.slice(); R.an[last] = { e: t, pv: [], lines: [], terminal: true }; }
+    }
     if (R.an && !(R.pm && R.pm.length === rec.moves.length && pmNeeded(R.an, fens, rec.moves).every((need, i) => !need || (R.pm[i] && (R.pm[i].d || 0) >= 10)))) R.pm = null;
     pBoard.flip = rec.you === 'b';
     pBoard.arrows = []; pBoard.badge = null; pBoard.hints = []; pBoard.premove = null; pBoard.clearAnno();
@@ -9769,7 +10012,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
       const an = R.an ? R.an.slice() : [];
       for (let i = an.length; i < fens.length; i++) {
         $('rvProgressText').textContent = i === 0 ? 'Starting Stockfish 19…' : 'Analyzing move ' + i + ' of ' + (fens.length - 1) + '…';
-        const a = await analysis(fens[i], 'review');
+        // (with the game's moves, so a repetition that ended the game is scored as the draw it was; one retry if the
+        // engine crashed: it restarts on its own)
+        const h = { fens, moves: rec.moves, i };
+        let a = await analysis(fens[i], 'review', h);
+        if (token !== reviewToken) return;
+        if (!a) a = await analysis(fens[i], 'review', h);
         if (token !== reviewToken) return;
         if (!a) { $('rvProgressText').textContent = 'The engine couldn’t finish. Reload the page and try again.'; return; }
         an.push(slim(a));
@@ -9780,7 +10028,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
       for (let i = 0; i < rec.moves.length; i++) {
         const need = needs[i];
         if (need) $('rvProgressText').textContent = 'Checking move ' + (i + 1) + ' of ' + rec.moves.length + '…';
-        const p = need ? await scoreMove(fens[i], rec.moves[i], an[i], 'review') : null;
+        const p = need ? await scoreMove(fens[i], rec.moves[i], an[i], 'review', { fens, moves: rec.moves, i }) : null;
         if (token !== reviewToken) return;
         if (need && !p) { $('rvProgressText').textContent = 'The engine couldn’t finish. Reload the page and try again.'; return; }
         pm.push(p ? { u: p.u, e: p.e, d: p.d } : null);
@@ -9988,10 +10236,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { makeMaia
     moveSound(m, g, false);
     const A = R.an[r.i];
     setRvCoach(null, 'Checking ' + m.san + '…', '', UI.chart);
-    const B = await analysis(g.fen(), 'review');
-    const P = B ? await scoreMove(fen, uciOf(m), A, 'review') : null;
+    // the game up to here plus the tried move, so a repetition counts
+    const hf = R.fens.slice(0, r.i + 1), hm = R.rec.moves.slice(0, r.i);
+    const B = await analysis(g.fen(), 'review', { fens: hf.concat([g.fen()]), moves: hm.concat([uciOf(m)]), i: r.i + 1 });
+    const P = B ? await scoreMove(fen, uciOf(m), A, 'review', { fens: hf, moves: hm, i: r.i }) : null;
     if (!R || R.retry !== r) return;
-    if (!B) { r.done = false; return; }
+    if (!B) {
+      r.done = false;
+      setRvCoach(null, 'Engine unavailable', '<p class="why">The engine stopped before it could check ' + esc(m.san) + '. It restarts on its own: try the move again.</p><div class="fb-btns"><button class="btn sm" type="button" data-act="retry">Try again</button><button class="btn sm" type="button" data-act="back">Back to the game</button></div>');
+      return;
+    }
     const inBook = R.fens.slice(1, r.i + 1).every((f) => bookEntry(f)) && !!bookEntry(g.fen());
     const c = Coach.classify({ fen, u: uciOf(m), A, B, P, prev: R.cls[r.i - 1] || null, inBook });
     pBoard.badge = { sq: m.to, cls: c.cls }; pBoard.render();

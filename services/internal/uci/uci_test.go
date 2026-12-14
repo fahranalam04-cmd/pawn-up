@@ -21,6 +21,7 @@ import (
 //	PAWNUP_FAKE_UCI=slow    answers "go" only after "stop"
 //	PAWNUP_FAKE_UCI=deaf    never answers "go", ignores "stop" (forces a kill)
 //	PAWNUP_FAKE_UCI=crash   exits on "go"
+//	PAWNUP_FAKE_UCI=dieidle exits on its own 200 ms after the handshake, while idle
 func TestMain(m *testing.M) {
 	if mode := os.Getenv("PAWNUP_FAKE_UCI"); mode != "" {
 		fakeEngine(mode)
@@ -49,6 +50,9 @@ func fakeEngine(mode string) {
 			say("uciok")
 		case "isready":
 			say("readyok")
+			if mode == "dieidle" {
+				go func() { time.Sleep(200 * time.Millisecond); os.Exit(4) }()
+			}
 		case "setoption":
 			if len(f) == 5 && f[2] == "MultiPV" {
 				fmt.Sscan(f[4], &mpv)
@@ -436,4 +440,96 @@ func TestPoolCloseRacesRelease(t *testing.T) {
 			t.Fatalf("round %d: alive %d after Close", round, p.Alive())
 		}
 	}
+}
+
+// waitNotAlive waits for s to notice that its process has exited.
+func waitNotAlive(t *testing.T, s Searcher) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for s.Alive() && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if s.Alive() {
+		t.Fatal("the engine's process exited but Alive() is still true")
+	}
+}
+
+// dieIdlePool builds a pool whose first engine exits on its own soon after starting; the rest are normal.
+func dieIdlePool(t *testing.T, size int) (p *Pool, first Searcher, started *atomic.Int32) {
+	t.Helper()
+	started = new(atomic.Int32)
+	var mu sync.Mutex
+	factory := func(ctx context.Context) (Searcher, error) {
+		n := started.Add(1)
+		mode := "normal"
+		if n == 1 {
+			mode = "dieidle"
+		}
+		s, err := Start(ctx, fakeOpts(mode))
+		if n == 1 && err == nil {
+			mu.Lock()
+			first = s
+			mu.Unlock()
+		}
+		return s, err
+	}
+	p, err := NewPool(context.Background(), size, factory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	mu.Lock()
+	defer mu.Unlock()
+	return p, first, started
+}
+
+func TestEngineThatDiesIdleIsNotAlive(t *testing.T) {
+	e, err := Start(context.Background(), fakeOpts("dieidle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	waitNotAlive(t, e)
+}
+
+func TestPoolDoesNotHandOutEngineThatDiedIdle(t *testing.T) {
+	p, first, started := dieIdlePool(t, 1)
+	waitNotAlive(t, first)
+	// Acquire must retire the dead engine and wait for its replacement, not hand it out to fail with ErrDead.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := p.Analyze(ctx, Request{Nodes: 1}); err != nil {
+		t.Fatalf("analyze after the only engine died idle: %v", err)
+	}
+	if n := started.Load(); n != 2 {
+		t.Errorf("started %d engines, want 2 (1 + 1 replacement)", n)
+	}
+}
+
+func TestPoolSweepRetiresEngineThatDiedIdle(t *testing.T) {
+	p, first, started := dieIdlePool(t, 2)
+	waitNotAlive(t, first)
+	p.Sweep() // what /readyz and the pool gauges do before counting
+	deadline := time.Now().Add(10 * time.Second)
+	for (started.Load() < 3 || p.Alive() != 2) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n, a := started.Load(), p.Alive(); n != 3 || a != 2 {
+		t.Fatalf("after Sweep: started %d engines (want 3), alive %d (want 2)", n, a)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	a, err := p.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := p.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Alive() || !b.Alive() {
+		t.Errorf("acquired a dead engine after Sweep")
+	}
+	p.Release(a)
+	p.Release(b)
 }

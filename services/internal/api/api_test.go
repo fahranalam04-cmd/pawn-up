@@ -302,3 +302,30 @@ func TestStockfishRejectsCrashFENs(t *testing.T) {
 		t.Fatalf("%d %v", code, m)
 	}
 }
+
+func TestMetricMethodLabelIsBounded(t *testing.T) {
+	ts := newServer(t, &fakeEngine{alive: 2}, DefaultConfig)
+	for _, m := range []string{"BREW", "MADEUP1", "MADEUP2", "GET"} {
+		do(t, m, ts.URL+"/v1/tiers", "")
+	}
+	resp, err := http.Get(ts.URL + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	body := string(b)
+	for _, m := range []string{"BREW", "MADEUP1", "MADEUP2"} {
+		if strings.Contains(body, `method="`+m+`"`) {
+			t.Errorf("made-up method %q became its own metric label", m)
+		}
+	}
+	if !strings.Contains(body, `method="other"`) || !strings.Contains(body, `method="GET"`) {
+		t.Errorf("want method=\"other\" and method=\"GET\" in /metrics")
+	}
+	for in, want := range map[string]string{"GET": "GET", "POST": "POST", "OPTIONS": "OPTIONS", "BREW": "other", "get": "other"} {
+		if got := methodLabel(in); got != want {
+			t.Errorf("methodLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

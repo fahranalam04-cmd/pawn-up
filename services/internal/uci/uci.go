@@ -147,7 +147,9 @@ func Start(ctx context.Context, opts Options) (*Engine, error) {
 	}
 	e := &Engine{opts: opts, cmd: cmd, stdin: stdin, lines: make(chan string, 64), quit: make(chan struct{}), exited: make(chan struct{}), multipv: 1}
 	go e.read(stdout)
-	go func() { _ = cmd.Wait(); close(e.exited) }()
+	// The process exiting marks the engine dead at once, so an engine that dies while idle (killed, out of
+	// memory) is not reported alive or handed out by the pool until a request trips over it.
+	go func() { _ = cmd.Wait(); e.markDead(); close(e.exited) }()
 
 	hctx, cancel := context.WithTimeout(ctx, opts.StartTimeout)
 	defer cancel()
