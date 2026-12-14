@@ -7,7 +7,11 @@
 //   recordLesson({ id, stars, firstTime }) -> events
 //   state() -> { level, xp, xpInLevel, xpForNext, today, goal, streak, best, themes, hist, mode }
 //   mode ('full' | 'minimal' | 'zen'), onChange(fn) -> unsubscribe, toast(text)
-// Extras: setGoal(n), freezes(), importLegacy({ xp, attempts, rating }), flush().
+// Extras: setGoal(n), freezes(), importLegacy({ xp, attempts, rating }), flush(), stale, freeze(on).
+// Two tabs: when another tab saves puzzle progress or XP (a 'storage' event for pawnup.v2 or pawnup.prog, or a cleared
+// store), this tab's copy is out of date, so it stops writing for good (`stale`; the Puzzles tab checks it too) and shows a
+// banner with a Reload button. A tab writes only what changed since its last save, so a tab that was only looked at
+// never overwrites anything when it is hidden or closed.
 // `newRating` (optional) is your rating after a rated puzzle; it feeds the sparkline history.
 (function (root, factory) {
   const lib = factory();
@@ -19,6 +23,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const KEY = 'pawnup.prog';
+  const WATCHED = ['pawnup.v2', 'pawnup.prog'];   // keys whose change in another tab makes this tab's saved state stale
   const MODES = ['full', 'minimal', 'zen'];
   const GOALS = [3, 5, 10, 20];
   const DAY = 864e5;
@@ -122,17 +127,32 @@
     S.hist = S.hist.filter((h) => Array.isArray(h) && isFinite(h[0]) && isFinite(h[1]));
 
     // ---------- saving (debounced; flushed when the page is hidden or closed) ----------
-    let timer = null;
+    // dirty: changed since the last write. stale: another tab has saved since this one loaded (never cleared: reload).
+    // frozen: a restore is about to reload the page (see backup.js), so nothing may land on the restored values.
+    let timer = null, dirty = false, stale = false, frozen = false;
     function flush() {
       if (timer) { clearTimeout(timer); timer = null; }
-      try { if (storage) storage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+      if (!dirty || stale || frozen || !storage) return;
+      try { storage.setItem(KEY, JSON.stringify(S)); dirty = false; } catch (e) {}
     }
     function save(now2) {
+      dirty = true;
       if (now2 || !debounce) return flush();
       if (!timer) { timer = setTimeout(flush, debounce); if (timer && timer.unref) timer.unref(); }
     }
     if (doc && doc.addEventListener) doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'hidden') flush(); });
     if (win && win.addEventListener) win.addEventListener('pagehide', flush);
+    // Another tab wrote. Only the progress keys count: every page load writes its tab ('pawnup.view'), and settings such as
+    // sound don't overwrite anyone's progress. sessionStorage events (the parked restore) are not ours.
+    function onStorage(e) {
+      if (!e || stale) return;
+      try { if (e.storageArea && win.sessionStorage && e.storageArea === win.sessionStorage) return; } catch (err) {}
+      if (e.key != null && WATCHED.indexOf(e.key) < 0) return;
+      stale = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      showStale();
+    }
+    if (win && win.addEventListener) win.addEventListener('storage', onStorage);
 
     const subs = new Set();
     const notify = () => subs.forEach((fn) => { try { fn(api.state()); } catch (e) {} });
@@ -239,8 +259,34 @@
         return true;
       },
       flush,
+      // true once another tab has saved: nothing here (progress or puzzles) is written again until the page is reloaded
+      get stale() { return stale; },
+      // stop (or allow again) every write without a banner, for a restore that writes the store itself and then reloads
+      freeze(on) { frozen = on !== false; if (frozen && timer) { clearTimeout(timer); timer = null; } },
+      get frozen() { return frozen; },
       toast(text) { if (S.mode === 'full' && text) showToast(String(text)); }
     };
+
+    // ---------- the "updated in another tab" banner: fixed, never modal, made here so the page needs no markup ----------
+    let staleBar = null;
+    function showStale() {
+      if (staleBar || !doc || !doc.body || !doc.createElement) return;
+      try {
+        staleBar = doc.createElement('div');
+        staleBar.className = 'pu-stale';
+        staleBar.setAttribute('role', 'alert');
+        const msg = doc.createElement('span');
+        msg.textContent = 'Pawn Up was updated in another tab. Reload to continue with your latest progress.';
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn primary';
+        btn.textContent = 'Reload';
+        btn.addEventListener('click', () => { try { win.location.reload(); } catch (e) {} });
+        staleBar.appendChild(msg);
+        staleBar.appendChild(btn);
+        doc.body.appendChild(staleBar);
+      } catch (e) {}
+    }
 
     // ---------- toasts: fixed, never take clicks or focus, 1.5 s, merged when they come fast ----------
     let box = null, hideT = null, shownAt = 0, parts = [];
@@ -265,5 +311,5 @@
     return api;
   }
 
-  return { create, xpFor, lessonXp, levelOf, xpStep, xpToReach, applyStreak, liveStreak, updateMastery, masteryOf, labelOf, scoreOf, dayKey, dayNum, KEY, MODES, GOALS };
+  return { create, WATCHED, xpFor, lessonXp, levelOf, xpStep, xpToReach, applyStreak, liveStreak, updateMastery, masteryOf, labelOf, scoreOf, dayKey, dayNum, KEY, MODES, GOALS };
 });

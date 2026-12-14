@@ -5,6 +5,10 @@
 // Restore is two-phase: the chosen backup is parked in sessionStorage and the page reloads. This script runs
 // first in the page, so the next load writes the backup into localStorage before any module reads its state.
 // Writing directly would not work: the modules' own pagehide handlers would save over it during the reload.
+//
+// The write is all or nothing: the current pawnup.* values are kept in memory, and if any write fails (usually the
+// browser's storage quota: custom sounds take megabytes) they are put back, and the panel says why. Progress keys are
+// written before the big sound keys.
 (function () {
   'use strict';
   const PREFIX = 'pawnup.';
@@ -12,14 +16,22 @@
   const KEY_RE = /^pawnup\.[A-Za-z0-9_.-]{1,40}$/;
   const MAX = 8e6;
 
-  // Phase 2 (top of the page): apply a parked restore.
-  let restored = null;
+  // Phase 2 (top of the page): apply a parked restore. The parked copy is removed only once the backup is written, or
+  // once it has failed and been rolled back (then the panel offers it again rather than retrying it on every later
+  // load, where it could replace progress made since without asking). A parked copy that isn't a backup is dropped.
+  let restored = null, failed = null;
+  let session = null;
+  try { session = window.sessionStorage; } catch (e) {}
   try {
-    const parked = sessionStorage.getItem(PARK);
+    const parked = session && session.getItem(PARK);
     if (parked) {
-      sessionStorage.removeItem(PARK);
       const b = parse(parked);
-      if (b.ok) { writeAll(b.data); restored = b; }
+      if (!b.ok) session.removeItem(PARK);
+      else {
+        const w = writeAll(b.data);
+        session.removeItem(PARK);
+        if (w.ok) restored = b; else failed = { b, w };
+      }
     }
   } catch (e) {}
 
@@ -29,11 +41,39 @@
     for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k && k.indexOf(PREFIX) === 0) out.push(k); }
     return out;
   }
+  // progress first (the puzzle save, XP and streak, lessons, games), then everything else, then the custom sounds
+  // smallest first; a write that runs out of room then fails on a sound, after the progress was already in
+  // (function declarations, not consts: phase 2 above runs before this point)
+  function rank(k) { return k === 'pawnup.v2' || k === 'pawnup.prog' ? 0 : k.indexOf('pawnup.snd.') === 0 ? 2 : 1; }
+  function isQuota(e) { return !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014); }
+  // Replace every pawnup.* key with the backup's, all or nothing. Returns { ok } or { ok: false, quota, lost }:
+  // quota = out of storage space; lost = even the old values could not all be put back (should not happen: they fitted).
   function writeAll(data) {
     const store = ls();
-    if (!store) throw new Error('storage');
-    ourKeys(store).forEach((k) => store.removeItem(k));
-    Object.keys(data).forEach((k) => store.setItem(k, data[k]));
+    if (!store) return { ok: false, quota: false, lost: false, none: true };
+    const before = {};
+    let keys;
+    try { keys = ourKeys(store); keys.forEach((k) => { before[k] = store.getItem(k); }); } catch (e) { return { ok: false, quota: false, lost: false, none: true }; }
+    const order = Object.keys(data).sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? data[a].length - data[b].length : 0));
+    try {
+      keys.forEach((k) => store.removeItem(k));   // first, so the old sounds don't count against the space for the new ones
+      order.forEach((k) => store.setItem(k, data[k]));
+      return { ok: true };
+    } catch (e) {
+      // roll back: clear every pawnup.* key (new values under old names hold space too), then put the old ones back
+      let lost = false;
+      try { ourKeys(store).forEach((k) => store.removeItem(k)); } catch (e2) { lost = true; }
+      Object.keys(before).sort((a, b) => rank(a) - rank(b)).forEach((k) => {
+        try { store.setItem(k, before[k]); } catch (e3) { lost = true; }
+      });
+      return { ok: false, quota: isQuota(e), lost };
+    }
+  }
+  function failText(w) {
+    if (w.none) return 'This browser won’t let Pawn Up save anything (private window or blocked storage), so there is nowhere to restore to.';
+    return 'Your backup couldn’t be restored: ' +
+      (w.quota ? 'this browser is out of storage space for Pawn Up (custom sounds take the most room).' : 'this browser refused to save it.') +
+      (w.lost ? ' Some of your current progress could not be put back.' : ' Your progress here was left as it was.');
   }
 
   // A backup is { app: 'pawn-up', v: 1, saved: ISO date, data: { 'pawnup.x': '<raw stored string>' } }.
@@ -199,15 +239,29 @@
   $('bkDo').addEventListener('click', () => {
     if (!pending) return;
     const raw = JSON.stringify({ app: 'pawn-up', v: 1, saved: pending.saved, data: pending.data });
-    try { sessionStorage.setItem(PARK, raw); location.reload(); return; } catch (e) {}
-    // No sessionStorage: write directly and reload at once (pagehide saves may keep a few seconds of current state).
-    try { writeAll(pending.data); location.reload(); }
-    catch (e) { status('This browser won’t let Pawn Up save anything (private window or blocked storage), so there is nowhere to restore to.', true); }
+    try { session.setItem(PARK, raw); location.reload(); return; } catch (e) {}
+    // No sessionStorage: write directly and reload at once. Saving is frozen first (progress and puzzles both check it),
+    // so no debounced or pagehide save can land on the restored values before the page is gone.
+    const prog = window.PU && PU.progress && PU.progress.freeze ? PU.progress : null;
+    if (prog) prog.freeze(true);
+    const w = writeAll(pending.data);
+    if (w.ok) { location.reload(); return; }
+    if (prog) prog.freeze(false);   // rolled back: this page's state is current again, so it must keep saving
+    status(failText(w), true);
   });
 
   if (restored) {
     const show = () => { if (window.PU && PU.progress && PU.progress.toast && PU.progress.mode === 'full') PU.progress.toast('Progress restored'); else { open(true); status('Progress restored from your backup.'); } };
     setTimeout(show, 600);
+  }
+  // a parked restore that failed: say why, and offer the same backup again (nothing was changed)
+  if (failed) {
+    open(true);
+    pending = failed.b;
+    const what = describe(failed.b);
+    $('bkConfirmText').textContent = 'Try this backup again' + (what ? ' (' + what + ')' : '') + '? Free some space first, for example by removing custom sounds.';
+    $('bkConfirm').hidden = false;
+    status(failText(failed.w), true);
   }
 
   window.PU = window.PU || {};

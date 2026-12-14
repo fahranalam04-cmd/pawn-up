@@ -69,6 +69,18 @@
 .pu-toast.show { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { .pu-toast, .lvl-bar i, .ring-fg { transition: none; } }
 
+/* Another tab saved progress: this tab stops saving and asks for a reload (progress.js). Fixed, never modal. */
+.pu-stale {
+  position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); z-index: 1001; transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center;
+  padding: 10px 12px 10px 16px; border: 1px solid var(--bad); border-radius: 12px; background: var(--panel); color: var(--fg);
+  box-shadow: var(--shadow); font-size: 14px; font-weight: 700; line-height: 1.4; animation: pu-stale-in .25s ease-out;
+}
+.pu-stale span { flex: 1 1 220px; }
+.pu-stale .btn { flex: none; }
+@keyframes pu-stale-in { from { opacity: 0; transform: translate(-50%, -8px); } }
+@media (prefers-reduced-motion: reduce) { .pu-stale { animation: none; } }
+
 /* Progress backup: a header button and a small panel under the header (backup.js) */
 .top-tools { display: flex; align-items: center; gap: 8px; }
 .bk-panel {

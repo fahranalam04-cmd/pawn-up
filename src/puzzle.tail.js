@@ -94,8 +94,12 @@
   const PATH = PU.path && PU.path.ZONES && PU.path.ZONES.length && TR ? PU.path : null;
   function normPath() { if (PATH) S.path = PATH.norm(S.path, S.rating, known); }
   normPath();
+  // Never written once another tab has saved (PU.progress.stale: this copy is out of date, a banner asks for a reload)
+  // or while a restore is about to reload the page (PU.progress.frozen). Checked at write time, not at boot.
+  const mayWrite = () => !(PU.progress && (PU.progress.stale || PU.progress.frozen));
   const save = () => {
     S.seen = [...SEEN]; S.solved = [...SOLVED]; S.missed = [...MISSED]; S.fin = [...FIN];
+    if (!mayWrite()) return;
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
   };
   const todayKey = () => pz.dayKey(new Date());
